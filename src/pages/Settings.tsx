@@ -10,6 +10,7 @@ import { AI_MODELS, EXPORT_TABLES, OWN_ROWS_ONLY, START_KEY, TIMEZONES, exportFi
 import { SECTIONS } from '../components/Layout';
 import { Field, FieldGroup, PageHeader } from '../components/ui';
 import { InstallCard, NotificationsCard } from './NotificationSettings';
+import { formatWhatsAppPhone, freeWindowHoursLeft, normalizeWhatsAppPhone, type WhatsAppLinkRow } from '../lib/whatsapp';
 
 const GROUPS = [
   { key: 'conta', label: 'Conta', icon: UserRound },
@@ -289,6 +290,7 @@ function Connectors({ s }: { s: S }) {
         <p className="mt-1 text-xs text-fg3">Créditos e chaves em openrouter.ai, em Settings → Credits e Keys.</p>
       </Connector>
       <AssistantMemories />
+      <WhatsAppConnector />
       <Connector name="Cotações (Banco Central do Brasil)" status="ok">
         <p>Dólar e euro pela PTAX, sem cadastro. Reserva: Banco Central Europeu.</p>
         <button className="btn-ghost -ml-2 mt-2" onClick={testFx}>Testar agora</button>
@@ -500,6 +502,175 @@ function GoogleCalendar() {
             <button className="btn-ghost text-negative" disabled={!!busy} onClick={() => void disconnect()}>Desconectar</button>
           </div>
         </>
+      )}
+      {(busy || message) && <p className="mt-2 text-xs text-fg2" role="status">{busy ?? message}</p>}
+    </Connector>
+  );
+}
+
+interface WhatsAppStatusState {
+  checking: boolean;
+  configured: boolean;
+  webhookReady: boolean;
+  audioReady: boolean;
+  link: WhatsAppLinkRow | null;
+}
+
+function WhatsAppConnector() {
+  const [st, setSt] = useState<WhatsAppStatusState>({
+    checking: true, configured: false, webhookReady: false, audioReady: false, link: null,
+  });
+  const [phoneInput, setPhoneInput] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function load() {
+    const [{ data: fnData }, { data: linkRow }] = await Promise.all([
+      supabase.functions.invoke('whatsapp', { body: { status: true } }).catch(() => ({ data: null })),
+      supabase.from('whatsapp_links').select('phone_e164,enabled,proactive_enabled,last_inbound_at').maybeSingle(),
+    ]);
+    const link = (linkRow ?? fnData?.link ?? null) as WhatsAppLinkRow | null;
+    setSt({
+      checking: false,
+      configured: Boolean(fnData?.configured),
+      webhookReady: Boolean(fnData?.webhook_ready),
+      audioReady: Boolean(fnData?.audio_ready),
+      link,
+    });
+    if (link?.phone_e164) setPhoneInput(formatWhatsAppPhone(link.phone_e164));
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  async function savePhone(e: FormEvent) {
+    e.preventDefault();
+    const clean = normalizeWhatsAppPhone(phoneInput);
+    if (!clean) {
+      setMessage('Informe o número com DDI e DDD (8 a 15 dígitos), ex.: +55 11 99999-9999.');
+      return;
+    }
+    setBusy('Salvando número…');
+    setMessage(null);
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user.id;
+    const ok = uid ? await write(supabase.from('whatsapp_links').upsert({
+      user_id: uid,
+      phone_e164: clean,
+      enabled: st.link?.enabled ?? true,
+      proactive_enabled: st.link?.proactive_enabled ?? true,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' })) : false;
+    setBusy(null);
+    if (ok) {
+      setMessage('Número salvo. Somente este WhatsApp tem permissão para falar com o seu Painel.');
+      await load();
+    } else {
+      setMessage('Não foi possível salvar o número agora.');
+    }
+  }
+
+  async function toggleField(field: 'enabled' | 'proactive_enabled', value: boolean) {
+    if (!st.link) return;
+    setBusy('Atualizando…');
+    const ok = await write(supabase.from('whatsapp_links').update({
+      [field]: value,
+      updated_at: new Date().toISOString(),
+    }).eq('phone_e164', st.link.phone_e164));
+    setBusy(null);
+    if (ok) await load();
+  }
+
+  async function sendTest() {
+    setBusy('Enviando teste no WhatsApp…');
+    setMessage(null);
+    const { data, error } = await supabase.functions.invoke('whatsapp', { body: { test: true } });
+    setBusy(null);
+    if (error || !data?.sent) {
+      setMessage(data?.error ?? 'Não foi possível enviar o teste agora.');
+      return;
+    }
+    setMessage('Mensagem de teste enviada! Confira seu WhatsApp.');
+  }
+
+  async function disconnect() {
+    if (!st.link || !window.confirm('Desvincular este número de WhatsApp do agente?')) return;
+    setBusy('Desvinculando…');
+    const ok = await write(supabase.from('whatsapp_links').delete().eq('phone_e164', st.link.phone_e164));
+    setBusy(null);
+    if (ok) {
+      setPhoneInput('');
+      setMessage('WhatsApp desvinculado.');
+      await load();
+    }
+  }
+
+  const hoursLeft = freeWindowHoursLeft(st.link?.last_inbound_at);
+  const status: Status = st.checking ? 'checking' : (st.configured && st.link?.enabled ? 'ok' : 'off');
+
+  return (
+    <Connector name="Agente Autônomo no WhatsApp (Meta Cloud API)" status={status}>
+      <p>
+        Converse com o assistente do Painel direto pelo WhatsApp usando texto, fotos (recibos, pratos) e áudios.
+        Todas as conversas ficam sincronizadas na thread <span className="text-fg">WhatsApp</span> do chat.
+      </p>
+      {!st.checking && !st.configured && (
+        <p className="mt-2 text-xs text-fg3">
+          Para ativar o envio/recebimento, configure os segredos da Meta Cloud API no Supabase
+          (<code>WHATSAPP_ACCESS_TOKEN</code>, <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_VERIFY_TOKEN</code> e <code>WHATSAPP_APP_SECRET</code>)
+          e opcionalmente <code>GROQ_API_KEY</code> para áudios gratuitos. Veja <code>docs/whatsapp-setup.md</code>.
+        </p>
+      )}
+      <form onSubmit={savePhone} className="mt-3 space-y-2">
+        <Field label="Seu WhatsApp autorizado (com DDI + DDD)">
+          <div className="flex flex-wrap gap-2">
+            <input
+              className="input min-w-0 flex-1"
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value)}
+              placeholder="+55 11 99999-9999 ou +353 83 123 4567"
+              maxLength={24}
+            />
+            <button className="btn-secondary shrink-0" disabled={!!busy}>Salvar número</button>
+          </div>
+        </Field>
+      </form>
+      {st.link && (
+        <div className="mt-3 space-y-2 border-t border-line pt-3">
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <span className="text-fg">Agente ativo no WhatsApp</span>
+            <input
+              type="checkbox"
+              checked={st.link.enabled}
+              disabled={!!busy}
+              onChange={(e) => void toggleField('enabled', e.target.checked)}
+            />
+          </label>
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <span>
+              <span className="text-fg">Mensagens proativas (briefings e lembretes)</span>
+              <span className="block text-xs text-fg3">Enviadas só dentro da janela gratuita de 24h da Meta.</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={st.link.proactive_enabled}
+              disabled={!!busy || !st.link.enabled}
+              onChange={(e) => void toggleField('proactive_enabled', e.target.checked)}
+            />
+          </label>
+          <p className="text-xs text-fg3">
+            Áudio (Groq Whisper): {st.audioReady ? 'ativo' : 'opcional (salve GROQ_API_KEY)'}
+            {' · '}
+            Janela gratuita 24h: {hoursLeft > 0 ? `aberta (~${hoursLeft}h restantes)` : 'fechada (mande qualquer oi no WhatsApp para abrir)'}
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" className="btn-secondary" disabled={!!busy || !st.configured} onClick={() => void sendTest()}>
+              Enviar mensagem de teste
+            </button>
+            <button type="button" className="btn-ghost text-negative" disabled={!!busy} onClick={() => void disconnect()}>
+              Desvincular
+            </button>
+          </div>
+        </div>
       )}
       {(busy || message) && <p className="mt-2 text-xs text-fg2" role="status">{busy ?? message}</p>}
     </Connector>

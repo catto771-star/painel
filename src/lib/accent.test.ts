@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ACCENTS, resolveAccent } from './accent';
 
-const css = readFileSync(fileURLToPath(new URL('../index.css', import.meta.url)), 'utf8');
+const css = readFileSync(fileURLToPath(new URL('../index.css', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 
 /** The custom properties set by the rule with exactly this selector. */
 function vars(selector: string): Record<string, string> {

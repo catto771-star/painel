@@ -778,6 +778,7 @@ export function textToBlocks(text: string): unknown[] {
 export interface Snapshot {
   name?: string | null;
   displayCurrency?: string | null;
+  channel?: 'web' | 'whatsapp';
   screenContext?: { route?: string; label?: string; hint?: string } | null;
   tasksToday: string[];
   tasksLate: number;
@@ -811,6 +812,15 @@ export function systemPrompt(now: LocalNow, tz: string, s: Snapshot): string {
     `- Hábitos de hoje: ${s.habitsToday.length ? s.habitsToday.join('; ') : 'nenhum'}`,
     `- Metas ativas: ${s.goals.length ? s.goals.join('; ') : 'nenhuma'}`,
   ];
+  if (s.channel === 'whatsapp') {
+    lines.push(
+      '',
+      'Canal atual: WhatsApp (celular).',
+      '- Seja ainda mais objetivo e legível em tela pequena: prefira parágrafos curtos e listas com hífen.',
+      '- Use *negrito* com um asterisco só (padrão WhatsApp) e evite tabelas Markdown ou links relativos.',
+      '- Sempre confirme claramente o que foi gravado ou alterado no Painel (ex.: valor, categoria, data).',
+    );
+  }
   if (s.screenContext?.label) {
     lines.push(`- Tela atual do usuário: ${s.screenContext.label} (${s.screenContext.route ?? ''})${s.screenContext.hint ? ` — ${s.screenContext.hint}` : ''}`);
   }

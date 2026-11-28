@@ -261,6 +261,27 @@ describe('threads, screen context, and extended tool args', () => {
     expect(checkArgs('analisar_evolucao_treino', {})).toEqual({ ok: true, args: { dias: 28 } });
     expect(checkArgs('analisar_evolucao_treino', { dias: 3 })).toMatchObject({ ok: false });
   });
+
+  it('adds WhatsApp formatting instructions when channel is whatsapp', () => {
+    const now = { date: '2026-11-28', time: '14:30', weekday: 6 };
+    const waPrompt = systemPrompt(now, 'America/Sao_Paulo', {
+      channel: 'whatsapp',
+      tasksToday: [],
+      tasksLate: 0,
+      habitsToday: [],
+      goals: [],
+    });
+    const webPrompt = systemPrompt(now, 'America/Sao_Paulo', {
+      channel: 'web',
+      tasksToday: [],
+      tasksLate: 0,
+      habitsToday: [],
+      goals: [],
+    });
+    expect(waPrompt).toContain('Canal atual: WhatsApp (celular).');
+    expect(waPrompt).toContain('*negrito*');
+    expect(webPrompt).not.toContain('Canal atual: WhatsApp (celular).');
+  });
 });
 
 

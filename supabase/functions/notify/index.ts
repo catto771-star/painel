@@ -8,6 +8,7 @@
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { DEFAULT_PREFS, dueNotes, localParts, type Note, type UserData } from './lib.ts';
 import { sendPush, type PushSubscription } from './webpush.ts';
+import { sendProactiveWhatsApp } from '../whatsapp/client.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
   return json(await deliver(db, user.id, [note], jwk, false));
 });
 
-/** Sends notes to all devices of a user; drops subscriptions the push service says are gone. */
+/** Sends notes to all devices of a user (and proactively to WhatsApp when enabled); drops gone push subscriptions. */
 async function deliver(db: SupabaseClient, uid: string, notes: Note[], jwk: JsonWebKey, log: boolean) {
   const { data: subs } = await db.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id', uid);
   let sent = 0;
@@ -54,17 +55,28 @@ async function deliver(db: SupabaseClient, uid: string, notes: Note[], jwk: Json
       if (status === 404 || status === 410) gone.add(s.id);
       else if (status >= 200 && status < 300) sent++;
     }
+    if (log && !note.key.startsWith('run:')) {
+      // Autopilot runs already deliver their full reply from assistant/index.ts.
+      const wa = await sendProactiveWhatsApp(db, uid, `*${note.title}*\n${note.body}`).catch(() => ({ sent: false }));
+      if (wa.sent) sent++;
+    }
     if (log) await db.from('notification_log').upsert({ user_id: uid, key: note.key }, { onConflict: 'user_id,key', ignoreDuplicates: true });
   }
   if (gone.size) await db.from('push_subscriptions').delete().eq('user_id', uid).in('id', [...gone]);
   return { devices: (subs ?? []).length, sent, removed: gone.size };
 }
 
-/** For every user with a device: gather, decide, send, log. */
+/** For every user with a device or active proactive WhatsApp link: gather, decide, send, log. */
 async function scan(db: SupabaseClient, jwk: JsonWebKey) {
   const now = new Date();
-  const { data: subs } = await db.from('push_subscriptions').select('user_id');
-  const users = [...new Set((subs ?? []).map((s) => s.user_id as string))];
+  const [{ data: subs }, { data: waLinks }] = await Promise.all([
+    db.from('push_subscriptions').select('user_id'),
+    db.from('whatsapp_links').select('user_id').eq('enabled', true).eq('proactive_enabled', true),
+  ]);
+  const users = [...new Set([
+    ...(subs ?? []).map((s) => s.user_id as string),
+    ...(waLinks ?? []).map((w) => w.user_id as string),
+  ])];
   const report: { user: string; notes: number; sent: number }[] = [];
   for (const uid of users) {
     const data = await gather(db, uid, now);
