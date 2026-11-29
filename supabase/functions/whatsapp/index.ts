@@ -174,8 +174,15 @@ async function handleInbound(
     markWhatsAppRead(msg.wamid),
   ]);
 
+  const sendReply = async (text: string) => {
+    const first = await sendWhatsAppText(link.phone_e164, text);
+    if (!first.ok && msg.from !== link.phone_e164) {
+      await sendWhatsAppText(msg.from, text);
+    }
+  };
+
   if (!openRouterKey) {
-    await sendWhatsAppText(msg.from, 'A chave *OPENROUTER_API_KEY* ainda não foi configurada nos Secrets do Supabase.');
+    await sendReply('A chave *OPENROUTER_API_KEY* ainda não foi configurada nos Secrets do Supabase.');
     return true;
   }
 
@@ -185,7 +192,7 @@ async function handleInbound(
 
   try {
     if (msg.type === 'unsupported') {
-      await sendWhatsAppText(msg.from, 'Por aqui eu processo *texto*, *fotos* (ex.: recibos ou refeições) e *áudios*. Pode mandar nesse formato!');
+      await sendReply('Por aqui eu processo *texto*, *fotos* (ex.: recibos ou refeições) e *áudios*. Pode mandar nesse formato!');
       return true;
     }
 
@@ -193,7 +200,7 @@ async function handleInbound(
       const { bytes, mimeType } = await downloadWhatsAppMedia(msg.mediaId);
       const dataUrl = validImageDataUrl(bytesToDataUrl(bytes, mimeType));
       if (!dataUrl) {
-        await sendWhatsAppText(msg.from, 'Não consegui ler esse formato de imagem. Envie como JPG, PNG ou WebP.');
+        await sendReply('Não consegui ler esse formato de imagem. Envie como JPG, PNG ou WebP.');
         return true;
       }
       imageUrl = dataUrl;
@@ -203,13 +210,13 @@ async function handleInbound(
 
     if (msg.type === 'audio' && msg.mediaId) {
       if (!groqKey) {
-        await sendWhatsAppText(msg.from, 'Recebi seu áudio, mas a transcrição ainda não está ativa. Salve *GROQ_API_KEY* (gratuito em console.groq.com) nos Secrets do Supabase ou envie por texto.');
+        await sendReply('Recebi seu áudio, mas a transcrição ainda não está ativa. Salve *GROQ_API_KEY* (gratuito em console.groq.com) nos Secrets do Supabase ou envie por texto.');
         return true;
       }
       const { bytes, mimeType } = await downloadWhatsAppMedia(msg.mediaId);
       const transcript = await transcribeAudioGroq(bytes, mimeType, groqKey);
       if (!transcript) {
-        await sendWhatsAppText(msg.from, 'Não consegui entender o áudio. Pode tentar gravar de novo ou mandar por texto?');
+        await sendReply('Não consegui entender o áudio. Pode tentar gravar de novo ou mandar por texto?');
         return true;
       }
       promptText = transcript;
@@ -252,11 +259,11 @@ async function handleInbound(
     const rows = exchangeRows(displayUserMsg, out.reply, meta).map((r) => ({ ...r, user_id: link.user_id }));
     await admin.from('chat_messages').insert(rows);
 
-    await sendWhatsAppText(msg.from, out.reply);
+    await sendReply(out.reply);
     return true;
   } catch (e) {
     const errMsg = (e as Error).message || 'Erro inesperado ao processar sua mensagem.';
-    await sendWhatsAppText(msg.from, `Não consegui concluir agora: ${errMsg.slice(0, 300)}`);
+    await sendReply(`Não consegui concluir agora: ${errMsg.slice(0, 300)}`);
     return true;
   }
 }
