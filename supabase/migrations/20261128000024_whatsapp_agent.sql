@@ -12,6 +12,7 @@ create table if not exists public.whatsapp_links (
   enabled boolean not null default true,
   proactive_enabled boolean not null default true,
   last_inbound_at timestamptz,
+  last_delivery_error text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

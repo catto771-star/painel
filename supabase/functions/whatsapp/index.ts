@@ -123,10 +123,27 @@ Deno.serve(async (req) => {
     return json({ error: 'invalid_json' }, 400);
   }
 
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
+  // Capture asynchronous Meta delivery failures (statuses[].status === 'failed') for diagnostics.
+  const entries = (payload as { entry?: { changes?: { value?: { statuses?: unknown[] } }[] }[] })?.entry ?? [];
+  for (const entry of entries) {
+    for (const ch of entry.changes ?? []) {
+      for (const st of (ch.value?.statuses ?? []) as { status?: string; recipient_id?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] }[]) {
+        if (st.status === 'failed' && st.recipient_id) {
+          const e = st.errors?.[0];
+          const detail = e ? `${e.code ?? ''}: ${e.title ?? ''} ${e.error_data?.details ?? e.message ?? ''}`.trim() : 'failed';
+          const variants = phoneVariants(st.recipient_id);
+          if (variants.length) {
+            await admin.from('whatsapp_links').update({ last_delivery_error: detail.slice(0, 500) }).in('phone_e164', variants);
+          }
+        }
+      }
+    }
+  }
+
   const inbound = parseWebhookMessages(payload);
   if (!inbound.length) return json({ ok: true, processed: 0 });
-
-  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   const openRouterKey = cleanKey(Deno.env.get('OPENROUTER_API_KEY') ?? '');
 
   let processed = 0;
