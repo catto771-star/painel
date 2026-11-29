@@ -138,13 +138,17 @@ export async function sendProactiveWhatsApp(
 ): Promise<{ sent: boolean; reason?: string }> {
   const cfg = whatsappConfig();
   if (!cfg.configured) return { sent: false, reason: 'not_configured' };
-  const { data: link } = await db
+  const { data: links } = await db
     .from('whatsapp_links')
     .select('phone_e164,enabled,proactive_enabled,last_inbound_at')
     .eq('user_id', uid)
-    .maybeSingle();
-  if (!link || !link.enabled || !link.proactive_enabled) return { sent: false, reason: 'disabled' };
-  if (!isWithinFreeWindow(link.last_inbound_at)) return { sent: false, reason: 'outside_24h_window' };
-  const res = await sendWhatsAppText(link.phone_e164, text);
+    .eq('enabled', true)
+    .eq('proactive_enabled', true)
+    .order('last_inbound_at', { ascending: false, nullsFirst: false })
+    .limit(5);
+  const active = (links ?? []).find((l) => isWithinFreeWindow(l.last_inbound_at));
+  if (!links?.length) return { sent: false, reason: 'disabled' };
+  if (!active) return { sent: false, reason: 'outside_24h_window' };
+  const res = await sendWhatsAppText(active.phone_e164, text);
   return res.ok ? { sent: true } : { sent: false, reason: res.error };
 }

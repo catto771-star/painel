@@ -6,9 +6,9 @@
 --    never trigger duplicate tool actions (e.g. logging an expense twice).
 
 create table if not exists public.whatsapp_links (
-  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-  phone_e164 text not null unique
+  phone_e164 text primary key
     check (phone_e164 ~ '^[0-9]{8,15}$'),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   enabled boolean not null default true,
   proactive_enabled boolean not null default true,
   last_inbound_at timestamptz,
@@ -16,9 +16,8 @@ create table if not exists public.whatsapp_links (
   updated_at timestamptz not null default now()
 );
 
-create index if not exists whatsapp_links_phone_enabled_idx
-  on public.whatsapp_links (phone_e164)
-  where enabled = true;
+create index if not exists whatsapp_links_user_idx
+  on public.whatsapp_links (user_id);
 
 alter table public.whatsapp_links enable row level security;
 

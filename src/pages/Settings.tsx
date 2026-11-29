@@ -559,7 +559,7 @@ function WhatsAppConnector() {
       enabled: st.link?.enabled ?? true,
       proactive_enabled: st.link?.proactive_enabled ?? true,
       updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id' })) : false;
+    }, { onConflict: 'phone_e164' })) : false;
     setBusy(null);
     if (ok) {
       setMessage('Número salvo. Somente este WhatsApp tem permissão para falar com o seu Painel.');

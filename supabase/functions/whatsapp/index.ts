@@ -68,19 +68,21 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: 'unauthorized' }, 401);
 
     const body = await req.json().catch(() => ({}));
-    const { data: link } = await db
+    const { data: links } = await db
       .from('whatsapp_links')
       .select('phone_e164,enabled,proactive_enabled,last_inbound_at,updated_at')
       .eq('user_id', user.id)
-      .maybeSingle();
+      .order('last_inbound_at', { ascending: false, nullsFirst: false });
+    const link = links?.[0] ?? null;
 
     if (body.status === true) {
       return json({
         configured: cfg.configured,
         webhook_ready: Boolean(cfg.verifyToken && cfg.appSecret),
         audio_ready: Boolean(cfg.groqKey),
-        link: link ?? null,
-        free_window_open: isWithinFreeWindow(link?.last_inbound_at),
+        link,
+        links: links ?? [],
+        free_window_open: (links ?? []).some((l) => isWithinFreeWindow(l.last_inbound_at)),
       });
     }
 
@@ -88,11 +90,14 @@ Deno.serve(async (req) => {
       if (!cfg.configured) {
         return json({ sent: false, error: 'Salve WHATSAPP_ACCESS_TOKEN e WHATSAPP_PHONE_NUMBER_ID nos Secrets do Supabase.' }, 503);
       }
-      if (!link?.phone_e164) {
+      const targetPhone = typeof body.phone_e164 === 'string' && body.phone_e164.trim()
+        ? body.phone_e164.trim()
+        : link?.phone_e164;
+      if (!targetPhone) {
         return json({ sent: false, error: 'Cadastre e salve seu número de WhatsApp primeiro.' }, 400);
       }
       const res = await sendWhatsAppText(
-        link.phone_e164,
+        targetPhone,
         'Olá! Seu *agente autônomo do Painel* está conectado e pronto. Pode mandar tarefas, gastos, fotos de recibos ou áudios por aqui.',
       );
       return json({ sent: res.ok, ...(res.error ? { error: res.error } : {}) }, res.ok ? 200 : 502);
@@ -160,12 +165,12 @@ async function handleInbound(
     .insert({ wamid: msg.wamid, user_id: link.user_id });
   if (dupError) return false;
 
-  // Reopen the free 24-hour service window and mark message as read.
+  // Reopen the free 24-hour service window for this number and mark message as read.
   await Promise.all([
     admin
       .from('whatsapp_links')
       .update({ last_inbound_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq('user_id', link.user_id),
+      .eq('phone_e164', link.phone_e164),
     markWhatsAppRead(msg.wamid),
   ]);
 
