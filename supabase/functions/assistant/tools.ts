@@ -1278,6 +1278,66 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       if (error) return fail(error);
       return { feito: `Memória removida${removedText ? `: ${removedText}` : ''}` };
     }
+
+    case 'listar_automacoes': {
+      const { data, error } = await own.select('automations', 'id,title,action,prompt,weekdays,time_of_day,is_active,last_run_at').order('time_of_day').limit(30);
+      if (error) return fail(error);
+      return {
+        automacoes: (data ?? []).map((r) => ({
+          id: r.id,
+          titulo: r.title,
+          acao: r.action,
+          pedido: r.prompt,
+          dias_semana: r.weekdays ?? [],
+          hora: String(r.time_of_day ?? '').slice(0, 5),
+          ativa: Boolean(r.is_active),
+          ultima_execucao: r.last_run_at ?? null,
+        })),
+      };
+    }
+
+    case 'criar_automacao': {
+      const { data, error } = await own.insert('automations', {
+        title: a.titulo,
+        prompt: a.pedido,
+        action: a.acao,
+        time_of_day: `${a.hora}:00`,
+        weekdays: a.dias_semana,
+        is_active: true,
+        payload: {},
+      }).select('id,title,time_of_day,weekdays').single();
+      if (error) return fail(error);
+      const dias = (a.dias_semana as number[]).length ? `dias ${(a.dias_semana as number[]).join(',')}` : 'todo dia';
+      return {
+        feito: `Automação criada: "${data?.title ?? a.titulo}" (${dias} às ${a.hora})`,
+        ...(data?.id ? { id: data.id } : {}),
+        link: '/automacoes',
+      };
+    }
+
+    case 'alternar_automacao': {
+      let id = a.id as string | null;
+      let title = '';
+      if (!id) {
+        const { data: all } = await own.select('automations', 'id,title').limit(40);
+        const found = matchByName((all ?? []).map((x) => ({ id: x.id, name: x.title })), String(a.titulo));
+        if (!found.length) return { erro: `nenhuma automação encontrada com "${a.titulo}"` };
+        id = found[0].id;
+        title = found[0].name;
+      }
+      if (a.acao === 'excluir') {
+        const { error } = await own.delete('automations').eq('id', id);
+        if (error) return fail(error);
+        return { feito: `Automação excluída${title ? `: "${title}"` : ''}`, link: '/automacoes' };
+      }
+      const is_active = a.acao === 'ativar';
+      const { error } = await own.update('automations', { is_active }).eq('id', id);
+      if (error) return fail(error);
+      return {
+        feito: `Automação ${is_active ? 'ativada' : 'pausada'}${title ? `: "${title}"` : ''}`,
+        link: '/automacoes',
+      };
+    }
   }
   return { erro: 'ferramenta desconhecida' };
 }

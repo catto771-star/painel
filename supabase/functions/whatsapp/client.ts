@@ -152,3 +152,73 @@ export async function sendProactiveWhatsApp(
   const res = await sendWhatsAppText(active.phone_e164, text);
   return res.ok ? { sent: true } : { sent: false, reason: res.error };
 }
+
+export interface WhatsAppReplyButton {
+  id: string;
+  title: string;
+}
+
+/** Sends an interactive WhatsApp message with up to 3 native 1-tap reply buttons (Meta Cloud API). */
+export async function sendWhatsAppButtons(
+  to: string,
+  body: string,
+  buttons: WhatsAppReplyButton[],
+): Promise<{ ok: boolean; error?: string }> {
+  const cfg = whatsappConfig();
+  if (!cfg.configured) return { ok: false, error: 'WhatsApp não configurado no Supabase.' };
+  const cleanBody = formatForWhatsApp(body).slice(0, 1024);
+  const safeButtons = buttons.slice(0, 3).map((b) => ({
+    type: 'reply',
+    reply: { id: b.id.slice(0, 256), title: b.title.trim().slice(0, 20) },
+  }));
+  if (!cleanBody || !safeButtons.length) return sendWhatsAppText(to, body);
+
+  const endpoint = `https://graph.facebook.com/${cfg.version}/${cfg.phoneNumberId}/messages`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: cleanBody },
+        action: { buttons: safeButtons },
+      },
+    }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => `HTTP ${res.status}`);
+    return { ok: false, error: `Meta API (${res.status}): ${detail.slice(0, 300)}` };
+  }
+  return { ok: true };
+}
+
+/** Proactive WhatsApp delivery with 1-tap interactive buttons (respects opt-in + free 24h window). */
+export async function sendProactiveWhatsAppButtons(
+  db: SupabaseClient,
+  uid: string,
+  body: string,
+  buttons: WhatsAppReplyButton[],
+): Promise<{ sent: boolean; reason?: string }> {
+  const cfg = whatsappConfig();
+  if (!cfg.configured) return { sent: false, reason: 'not_configured' };
+  const { data: links } = await db
+    .from('whatsapp_links')
+    .select('phone_e164,enabled,proactive_enabled,last_inbound_at')
+    .eq('user_id', uid)
+    .eq('enabled', true)
+    .eq('proactive_enabled', true)
+    .order('last_inbound_at', { ascending: false, nullsFirst: false })
+    .limit(5);
+  const active = (links ?? []).find((l) => isWithinFreeWindow(l.last_inbound_at));
+  if (!links?.length) return { sent: false, reason: 'disabled' };
+  if (!active) return { sent: false, reason: 'outside_24h_window' };
+  const res = await sendWhatsAppButtons(active.phone_e164, body, buttons);
+  return res.ok ? { sent: true } : { sent: false, reason: res.error };
+}

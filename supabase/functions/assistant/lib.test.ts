@@ -282,6 +282,29 @@ describe('threads, screen context, and extended tool args', () => {
     expect(waPrompt).toContain('*negrito*');
     expect(webPrompt).not.toContain('Canal atual: WhatsApp (celular).');
   });
+
+  it('validates self-scheduling automation tools (criar_automacao, alternar_automacao)', () => {
+    expect(checkArgs('criar_automacao', {
+      titulo: 'Briefing diário',
+      pedido: 'Resuma minhas tarefas e contas do dia',
+      hora: '08:00',
+      dias_semana: [1, 3, 5, 9],
+    })).toEqual({
+      ok: true,
+      args: {
+        titulo: 'Briefing diário',
+        pedido: 'Resuma minhas tarefas e contas do dia',
+        hora: '08:00',
+        dias_semana: [1, 3, 5],
+        acao: 'ai',
+      },
+    });
+    expect(checkArgs('criar_automacao', { titulo: 'Sem hora', pedido: 'Oi', hora: '25:99' })).toMatchObject({ ok: false });
+    expect(checkArgs('alternar_automacao', { titulo: 'Briefing', acao: 'pausar' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Briefing', acao: 'pausar' } });
+    expect(checkArgs('alternar_automacao', { acao: 'pausar' })).toMatchObject({ ok: false });
+    expect(checkArgs('listar_automacoes', {})).toEqual({ ok: true, args: {} });
+  });
 });
 
 

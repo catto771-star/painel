@@ -88,6 +88,9 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   listar_memorias: {},
   salvar_memoria: { categoria: 'financas', conteudo: 'Gastos em euro vão na Revolut' },
   esquecer_memoria: { trecho: 'Revolut' },
+  listar_automacoes: {},
+  criar_automacao: { titulo: 'Briefing', pedido: 'Resuma o dia', hora: '08:00', dias_semana: [1, 2, 3, 4, 5] },
+  alternar_automacao: { titulo: 'Briefing', acao: 'pausar' },
 };
 
 describe('tools stay inside the user', () => {

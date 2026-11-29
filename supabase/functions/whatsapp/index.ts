@@ -17,6 +17,7 @@ import { converse } from '../assistant/engine.ts';
 import { scoped } from '../assistant/tools.ts';
 import {
   isWithinFreeWindow,
+  parsePendingActionButton,
   parseWebhookMessages,
   phoneVariants,
   verifyMetaSignature,
@@ -208,6 +209,15 @@ async function handleInbound(
   let displayUserMsg = msg.text;
 
   try {
+    if (msg.type === 'interactive') {
+      const btn = parsePendingActionButton(msg.buttonId);
+      if (btn) {
+        const reply = await handlePendingAction(admin, link.user_id, btn.id, btn.decision);
+        await sendReply(reply);
+        return true;
+      }
+    }
+
     if (msg.type === 'unsupported') {
       await sendReply('Por aqui eu processo *texto*, *fotos* (ex.: recibos ou refeições) e *áudios*. Pode mandar nesse formato!');
       return true;
@@ -283,4 +293,62 @@ async function handleInbound(
     await sendReply(`Não consegui concluir agora: ${errMsg.slice(0, 300)}`);
     return true;
   }
+}
+
+async function handlePendingAction(
+  admin: ReturnType<typeof createClient>,
+  uid: string,
+  actionId: string,
+  decision: 'yes' | 'no',
+): Promise<string> {
+  const { data: row } = await admin
+    .from('whatsapp_pending_actions')
+    .select('id,action_type,payload,status,expires_at')
+    .eq('id', actionId)
+    .eq('user_id', uid)
+    .maybeSingle();
+
+  if (!row) return 'Não encontrei essa ação pendente (pode já ter sido removida).';
+  if (row.status !== 'pending') return row.status === 'executed' ? 'Essa ação já foi executada antes.' : 'Essa sugestão já foi dispensada.';
+  if (Date.parse(row.expires_at) < Date.now()) {
+    await admin.from('whatsapp_pending_actions').update({ status: 'dismissed' }).eq('id', actionId).eq('user_id', uid);
+    return 'Essa sugestão expirou. Se ainda quiser, é só me pedir por texto!';
+  }
+
+  if (decision === 'no') {
+    await admin.from('whatsapp_pending_actions').update({ status: 'dismissed' }).eq('id', actionId).eq('user_id', uid);
+    return 'Combinado! Deixei como está.';
+  }
+
+  const payload = (row.payload ?? {}) as Record<string, unknown>;
+
+  if (row.action_type === 'reschedule_overdue_today') {
+    const ids = Array.isArray(payload.task_ids) ? payload.task_ids.filter((x): x is string => typeof x === 'string') : [];
+    const targetDate = typeof payload.target_date === 'string' ? payload.target_date : new Date().toISOString().slice(0, 10);
+    if (!ids.length) {
+      await admin.from('whatsapp_pending_actions').update({ status: 'dismissed' }).eq('id', actionId).eq('user_id', uid);
+      return 'Nenhuma tarefa atrasada para mover.';
+    }
+    const { error } = await admin
+      .from('tasks')
+      .update({ due_date: `${targetDate}T12:00:00.000Z`, due_all_day: true })
+      .eq('user_id', uid)
+      .in('id', ids);
+    if (error) return `Não consegui reagendar as tarefas: ${error.message}`;
+    await admin.from('whatsapp_pending_actions').update({ status: 'executed' }).eq('id', actionId).eq('user_id', uid);
+    return `Pronto! Movi *${ids.length} tarefa(s)* atrasadas para hoje (${targetDate.split('-').reverse().join('/')}).`;
+  }
+
+  if (row.action_type === 'log_water_300') {
+    const ml = typeof payload.ml === 'number' && payload.ml > 0 ? payload.ml : 300;
+    const date = typeof payload.date === 'string' ? payload.date : new Date().toISOString().slice(0, 10);
+    const { error } = await admin
+      .from('water_logs')
+      .insert({ user_id: uid, amount_ml: ml, logged_date: date });
+    if (error) return `Não consegui registrar a água agora: ${error.message}`;
+    await admin.from('whatsapp_pending_actions').update({ status: 'executed' }).eq('id', actionId).eq('user_id', uid);
+    return `Anotado! Registrei *+${ml} ml de água* hoje. 💧`;
+  }
+
+  return 'Tipo de ação não reconhecido.';
 }

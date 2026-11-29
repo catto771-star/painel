@@ -3,7 +3,7 @@
 
 export const FREE_WINDOW_MS = (24 * 60 - 5) * 60 * 1000; // 23h55m safety margin inside Meta's 24h free service window
 
-export type InboundKind = 'text' | 'image' | 'audio' | 'unsupported';
+export type InboundKind = 'text' | 'image' | 'audio' | 'interactive' | 'unsupported';
 
 export interface InboundWhatsAppMessage {
   wamid: string;
@@ -11,8 +11,17 @@ export interface InboundWhatsAppMessage {
   timestamp: string;
   type: InboundKind;
   text: string;
+  buttonId?: string;
   mediaId?: string;
   mimeType?: string;
+}
+
+/** Parses a 1-tap approval button id of the form `act:<uuid>:yes` or `act:<uuid>:no`. */
+export function parsePendingActionButton(buttonId: string | undefined): { id: string; decision: 'yes' | 'no' } | null {
+  if (!buttonId) return null;
+  const m = /^act:([0-9a-f-]{36}):(yes|no)$/i.exec(buttonId.trim());
+  if (!m) return null;
+  return { id: m[1].toLowerCase(), decision: m[2].toLowerCase() as 'yes' | 'no' };
 }
 
 /** Strips formatting and validates an E.164 phone number (digits only, 8 to 15 digits). */
@@ -127,6 +136,17 @@ export function parseWebhookMessages(payload: unknown): InboundWhatsAppMessage[]
           const mediaId = typeof aud?.id === 'string' ? aud.id : undefined;
           const mimeType = typeof aud?.mime_type === 'string' ? aud.mime_type : 'audio/ogg';
           if (mediaId) out.push({ wamid, from, timestamp, type: 'audio', text: '', mediaId, mimeType });
+        } else if (rawType === 'interactive') {
+          const inter = m.interactive as {
+            button_reply?: { id?: unknown; title?: unknown };
+            list_reply?: { id?: unknown; title?: unknown };
+          } | undefined;
+          const reply = inter?.button_reply ?? inter?.list_reply;
+          const buttonId = typeof reply?.id === 'string' ? reply.id.trim() : undefined;
+          const title = typeof reply?.title === 'string' ? reply.title.trim() : '';
+          if (buttonId || title) {
+            out.push({ wamid, from, timestamp, type: 'interactive', text: title || buttonId || '', buttonId });
+          }
         } else {
           out.push({ wamid, from, timestamp, type: 'unsupported', text: '' });
         }

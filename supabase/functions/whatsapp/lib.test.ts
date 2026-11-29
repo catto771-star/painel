@@ -80,4 +80,32 @@ describe('whatsapp edge function lib', () => {
     expect(isWithinFreeWindow('2026-11-27T12:00:00Z', now)).toBe(false);
     expect(isWithinFreeWindow(null, now)).toBe(false);
   });
+
+  it('parses interactive button replies and pending action button ids', () => {
+    const payload = {
+      entry: [{
+        changes: [{
+          value: {
+            messages: [{
+              id: 'wamid.btn1',
+              from: '353894359782',
+              timestamp: '1700000010',
+              type: 'interactive',
+              interactive: {
+                type: 'button_reply',
+                button_reply: { id: 'act:11111111-2222-3333-4444-555555555555:yes', title: 'Mover para hoje' },
+              },
+            }],
+          },
+        }],
+      }],
+    };
+    const parsed = parseWebhookMessages(payload);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({
+      type: 'interactive',
+      text: 'Mover para hoje',
+      buttonId: 'act:11111111-2222-3333-4444-555555555555:yes',
+    });
+  });
 });

@@ -56,9 +56,30 @@ export function nextRun(a: Pick<Automation, 'weekdays' | 'time_of_day' | 'is_act
   return null;
 }
 
-/** Ready-made automations to start from. */
+/** Ready-made automations to start from (UI templates only — never auto-inserted). */
 export const PRESETS: { title: string; action: Action; prompt: string; weekdays: number[]; time_of_day: string }[] = [
   { title: 'Resumo da manhã', action: 'briefing', prompt: '', weekdays: [], time_of_day: '07:00' },
+  {
+    title: 'Briefing executivo no WhatsApp',
+    action: 'ai',
+    prompt: 'Revise minha agenda de hoje, tarefas atrasadas, contas que vencem hoje e hábitos pendentes, e monte um plano de ataque curto e direto para o dia.',
+    weekdays: [1, 2, 3, 4, 5],
+    time_of_day: '08:00',
+  },
+  {
+    title: 'Check-in de saúde e água',
+    action: 'ai',
+    prompt: 'Veja meu consumo de água, macros/proteína e hábitos de hoje até agora e sugira de forma objetiva o que ajustar nas próximas horas.',
+    weekdays: [],
+    time_of_day: '16:00',
+  },
+  {
+    title: 'Fechamento financeiro semanal',
+    action: 'ai',
+    prompt: 'Compare meus gastos da semana com meus orçamentos e planejamento semanal, destaque desvios importantes e sugira 2 prioridades para a próxima semana.',
+    weekdays: [0],
+    time_of_day: '19:00',
+  },
   { title: 'Revisão semanal das finanças', action: 'task', prompt: 'Revisar gastos da semana e faturas', weekdays: [0], time_of_day: '19:00' },
   { title: 'Pesagem semanal', action: 'reminder', prompt: 'Pesar em jejum', weekdays: [1], time_of_day: '07:00' },
   { title: 'Planejar a semana', action: 'ai', prompt: 'Olhe minhas tarefas, metas e agenda e monte um plano para a semana.', weekdays: [0], time_of_day: '20:00' },

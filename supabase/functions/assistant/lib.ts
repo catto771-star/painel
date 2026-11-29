@@ -271,6 +271,19 @@ export const TOOLS = [
     id: str('id da memória, se souber'),
     trecho: str('trecho do texto da memória'),
   }),
+  fn('listar_automacoes', 'Lista as rotinas automáticas agendadas no Piloto Automático do usuário.'),
+  fn('criar_automacao', 'Cria uma rotina automática recorrente no Piloto Automático (ex.: briefing matinal, check-in de água ou resumo semanal enviado no WhatsApp).', {
+    titulo: str('Título curto da rotina (ex.: "Briefing da manhã")'),
+    pedido: str('Instrução que o agente vai executar sozinho nesse horário'),
+    hora: str('Horário HH:MM no fuso do usuário (ex.: "08:00")'),
+    dias_semana: { type: 'array', items: { type: 'integer' }, description: 'Dias da semana (0=domingo .. 6=sábado). Vazio ou omitido = todo dia.' },
+    acao: { type: 'string', enum: ['ai', 'briefing', 'task', 'reminder'], description: 'Padrão: "ai" (pedido livre à IA).' },
+  }, ['titulo', 'pedido', 'hora']),
+  fn('alternar_automacao', 'Ativa, pausa ou exclui uma automação do Piloto Automático pelo título ou id.', {
+    id: str('id da automação, se souber'),
+    titulo: str('título ou trecho do título da automação'),
+    acao: { type: 'string', enum: ['ativar', 'pausar', 'excluir'] },
+  }, ['acao']),
 ];
 
 export type ToolArgs = Record<string, unknown>;
@@ -725,11 +738,34 @@ export function checkArgs(name: string, raw: unknown): { ok: true; args: ToolArg
       if (!UUID.test(id) && !trecho) return fail('informe id ou trecho da memória');
       return { ok: true, args: { id: UUID.test(id) ? id : null, trecho: trecho || null } };
     }
+    case 'criar_automacao': {
+      const titulo = text('titulo', 120);
+      const pedido = text('pedido', 1000);
+      const hora = text('hora', 5);
+      const rawAcao = text('acao', 20) || 'ai';
+      const acao = ['ai', 'briefing', 'task', 'reminder'].includes(rawAcao) ? rawAcao : 'ai';
+      if (!titulo) return fail('informe o título da automação');
+      if (!pedido && acao !== 'briefing') return fail('informe o pedido/instrução da automação');
+      if (!TIME.test(hora)) return fail('hora inválida (use HH:MM, ex.: 08:00)');
+      const dias = Array.isArray(a.dias_semana)
+        ? [...new Set((a.dias_semana as unknown[]).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+        : [];
+      return { ok: true, args: { titulo, pedido, hora, dias_semana: dias, acao } };
+    }
+    case 'alternar_automacao': {
+      const id = text('id', 60);
+      const titulo = text('titulo', 120);
+      const acao = text('acao', 20);
+      if (!['ativar', 'pausar', 'excluir'].includes(acao)) return fail('acao deve ser ativar, pausar ou excluir');
+      if (!UUID.test(id) && !titulo) return fail('informe id ou título da automação');
+      return { ok: true, args: { id: UUID.test(id) ? id : null, titulo: titulo || null, acao } };
+    }
     case 'listar_habitos':
     case 'listar_contas':
     case 'listar_metas':
     case 'listar_projetos':
     case 'listar_memorias':
+    case 'listar_automacoes':
       return { ok: true, args: {} };
     default:
       return fail(`ferramenta desconhecida: ${name}`);
@@ -744,7 +780,7 @@ export const WRITES = new Set([
   'criar_marco_projeto', 'criar_plano_projeto', 'concluir_marco_projeto',
   'registrar_refeicao', 'registrar_peso', 'registrar_treino', 'gerar_rotina_treino', 'registrar_cardio',
   'registrar_agua', 'iniciar_jejum', 'encerrar_jejum',
-  'salvar_memoria', 'esquecer_memoria',
+  'salvar_memoria', 'esquecer_memoria', 'criar_automacao', 'alternar_automacao',
 ]);
 
 /** Validates an optional base64 image data URL sent from the browser for multimodal prompts. */
@@ -804,6 +840,7 @@ export function systemPrompt(now: LocalNow, tz: string, s: Snapshot): string {
     '- Converta datas relativas (hoje, amanhã, sexta) para YYYY-MM-DD a partir de hoje. Em finanças, respeite a moeda citada (EUR, USD ou BRL) e escolha a conta adequada conforme o que você sabe do usuário.',
     '- Se o usuário enviar uma foto de recibo/nota fiscal ou prato de comida, extraia os dados com cuidado e registre usando a ferramenta certa (ou confirme se algum valor estiver ilegível).',
     '- Aprendizado contínuo: sempre que o usuário revelar uma preferência duradoura, regra financeira (ex.: conta padrão por moeda), rotina de trabalho/estudo ou corrigir seu comportamento, chame salvar_memoria para lembrar nas próximas conversas. Se uma regra mudar, use esquecer_memoria e salve a nova.',
+    '- Autonomia proativa: quando o usuário pedir para ser lembrado, cobrado ou receber um resumo recorrente (ex.: "todo dia às 8h" ou "toda sexta às 18h"), crie a rotina no Piloto Automático usando criar_automacao (e use listar_automacoes / alternar_automacao para consultar, pausar ou excluir).',
     '- Só pergunte antes quando faltar dado essencial (ex.: valor de um gasto) ou para exclusões permanentes. Depois de agir, confirme de forma objetiva o que foi feito.',
     '- Você não dá diagnóstico médico nem recomendação de investimento específica.',
     '',

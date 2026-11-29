@@ -8,7 +8,8 @@
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { DEFAULT_PREFS, dueNotes, localParts, type Note, type UserData } from './lib.ts';
 import { sendPush, type PushSubscription } from './webpush.ts';
-import { sendProactiveWhatsApp } from '../whatsapp/client.ts';
+import { sendProactiveWhatsApp, sendProactiveWhatsAppButtons } from '../whatsapp/client.ts';
+import { evaluateSentinel, type SentinelBudget } from '../whatsapp/sentinel.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -73,21 +74,113 @@ async function scan(db: SupabaseClient, jwk: JsonWebKey) {
     db.from('push_subscriptions').select('user_id'),
     db.from('whatsapp_links').select('user_id').eq('enabled', true).eq('proactive_enabled', true),
   ]);
+  const waUserSet = new Set((waLinks ?? []).map((w) => w.user_id as string));
   const users = [...new Set([
     ...(subs ?? []).map((s) => s.user_id as string),
-    ...(waLinks ?? []).map((w) => w.user_id as string),
+    ...waUserSet,
   ])];
-  const report: { user: string; notes: number; sent: number }[] = [];
+  const report: { user: string; notes: number; sent: number; sentinel: number }[] = [];
   for (const uid of users) {
     const data = await gather(db, uid, now);
     const { data: log } = await db.from('notification_log').select('key').eq('user_id', uid).gte('sent_at', new Date(now.getTime() - 3 * 86400_000).toISOString());
-    const notes = dueNotes(data, now, new Set((log ?? []).map((l) => l.key as string)));
-    if (!notes.length) continue;
-    const r = await deliver(db, uid, notes, jwk, true);
-    report.push({ user: uid.slice(0, 8), notes: notes.length, sent: r.sent });
+    const sentKeys = new Set((log ?? []).map((l) => l.key as string));
+    const notes = dueNotes(data, now, sentKeys);
+    let sent = 0;
+    if (notes.length) {
+      const r = await deliver(db, uid, notes, jwk, true);
+      sent += r.sent;
+    }
+    let sentinelSent = 0;
+    if (waUserSet.has(uid)) {
+      sentinelSent = await runSentinel(db, uid, data.tz, now, sentKeys).catch(() => 0);
+    }
+    if (notes.length || sentinelSent) {
+      report.push({ user: uid.slice(0, 8), notes: notes.length, sent, sentinel: sentinelSent });
+    }
   }
   await db.from('notification_log').delete().lt('sent_at', new Date(now.getTime() - 14 * 86400_000).toISOString());
   return { users: users.length, report };
+}
+
+/** Evaluates proactive Sentinel triggers for a user and delivers via WhatsApp (with 1-tap buttons when available). */
+async function runSentinel(db: SupabaseClient, uid: string, tz: string, now: Date, sentKeys: Set<string>): Promise<number> {
+  const parts = localParts(tz, now);
+  const today = parts.date;
+  const hour = Math.floor(parts.minutes / 60);
+  const tomorrow = localParts(tz, new Date(now.getTime() + 86400_000)).date;
+  const monthStart = `${today.slice(0, 7)}-01`;
+
+  const [overdueRes, budgetsRes, monthTxRes, billsTomorrowRes, waterRes, nutritionRes] = await Promise.all([
+    db.from('tasks').select('id,title').eq('user_id', uid).eq('completed', false).eq('is_archived', false)
+      .not('due_date', 'is', null).lt('due_date', `${today}T00:00:00Z`).limit(30),
+    db.from('budgets').select('category,amount,currency').eq('user_id', uid),
+    db.from('transactions').select('category,amount').eq('user_id', uid).eq('type', 'expense')
+      .gte('date', monthStart).lte('date', today).limit(1000),
+    db.from('transactions').select('description,amount,currency').eq('user_id', uid).eq('type', 'expense')
+      .eq('is_pending', true).eq('date', tomorrow).limit(10),
+    db.from('water_logs').select('amount_ml').eq('user_id', uid).eq('logged_date', today),
+    db.from('user_settings').select('water_goal_ml,display_currency').eq('user_id', uid).maybeSingle(),
+  ]);
+
+  const spentByCat = new Map<string, number>();
+  for (const t of (monthTxRes.data ?? []) as { category?: string | null; amount?: number | null }[]) {
+    const cat = String(t.category ?? '').trim();
+    if (!cat) continue;
+    spentByCat.set(cat.toLowerCase(), (spentByCat.get(cat.toLowerCase()) ?? 0) + Number(t.amount ?? 0));
+  }
+  const defaultCurrency = String(nutritionRes.data?.display_currency ?? 'BRL');
+  const budgets: SentinelBudget[] = ((budgetsRes.data ?? []) as { category?: string; amount?: number; currency?: string | null }[])
+    .filter((b) => b.category && Number(b.amount ?? 0) > 0)
+    .map((b) => ({
+      category: String(b.category),
+      limit: Number(b.amount),
+      spent: spentByCat.get(String(b.category).toLowerCase()) ?? 0,
+      currency: b.currency ?? defaultCurrency,
+    }));
+
+  const overdueRows = (overdueRes.data ?? []) as { id: string; title: string }[];
+  const waterMlToday = ((waterRes.data ?? []) as { amount_ml?: number }[]).reduce((sum, r) => sum + Number(r.amount_ml ?? 0), 0);
+  const waterGoalMl = Number(nutritionRes.data?.water_goal_ml ?? 0);
+
+  const alerts = evaluateSentinel({
+    today,
+    tomorrow,
+    hour,
+    overdueTaskIds: overdueRows.map((r) => r.id),
+    overdueTaskTitles: overdueRows.map((r) => r.title),
+    budgets,
+    billsTomorrow: ((billsTomorrowRes.data ?? []) as { description?: string; amount?: number; currency?: string | null }[])
+      .map((b) => ({ description: String(b.description ?? 'Conta'), amount: Number(b.amount ?? 0), currency: b.currency ?? defaultCurrency })),
+    waterMlToday,
+    waterGoalMl,
+  }, sentKeys);
+
+  let delivered = 0;
+  for (const alert of alerts) {
+    let ok = false;
+    if (alert.action) {
+      const { data: pending } = await db
+        .from('whatsapp_pending_actions')
+        .insert({ user_id: uid, action_type: alert.action.type, payload: alert.action.payload })
+        .select('id')
+        .maybeSingle();
+      if (pending?.id) {
+        const res = await sendProactiveWhatsAppButtons(db, uid, alert.body, [
+          { id: `act:${pending.id}:yes`, title: alert.action.yesLabel },
+          { id: `act:${pending.id}:no`, title: alert.action.noLabel },
+        ]);
+        ok = res.sent;
+      }
+    } else {
+      const res = await sendProactiveWhatsApp(db, uid, alert.body);
+      ok = res.sent;
+    }
+    if (ok) {
+      delivered++;
+      await db.from('notification_log').upsert({ user_id: uid, key: alert.key }, { onConflict: 'user_id,key', ignoreDuplicates: true });
+    }
+  }
+  return delivered;
 }
 
 async function gather(db: SupabaseClient, uid: string, now: Date): Promise<UserData> {
