@@ -17,6 +17,14 @@ export interface SentinelBill {
   currency?: string;
 }
 
+export interface SentinelAdhocSpend {
+  id: string;
+  description: string;
+  amount: number;
+  currency?: string;
+  category?: string;
+}
+
 export interface SentinelInput {
   today: string;        // YYYY-MM-DD in user's timezone
   tomorrow: string;     // YYYY-MM-DD in user's timezone
@@ -27,6 +35,7 @@ export interface SentinelInput {
   billsTomorrow: SentinelBill[];
   waterMlToday: number;
   waterGoalMl: number;
+  largeAdhocSpends?: SentinelAdhocSpend[];
 }
 
 export interface SentinelAlert {
@@ -61,7 +70,7 @@ export function evaluateSentinel(input: SentinelInput, sentKeys: Set<string>): S
       const extra = input.overdueTaskTitles.length > 3 ? `\n_(+ ${input.overdueTaskTitles.length - 3} outra(s))_` : '';
       alerts.push({
         key,
-        body: `*Sentinela · Tarefas atrasadas*\nVocê tem *${input.overdueTaskIds.length} tarefas atrasadas*:\n${sample}${extra}\n\nQuer que eu mova todas para hoje?`,
+        body: `⚠️ *Sentinela · Tarefas atrasadas*\nVocê tem *${input.overdueTaskIds.length} tarefas atrasadas*:\n${sample}${extra}\n\nVai executar hoje ou continuar adiando?`,
         action: {
           type: 'reschedule_overdue_today',
           payload: { task_ids: input.overdueTaskIds.slice(0, 30), target_date: input.today },
@@ -81,10 +90,21 @@ export function evaluateSentinel(input: SentinelInput, sentKeys: Set<string>): S
     const slug = b.category.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32);
     const key = `sentinel:budget:${month}:${slug}:${tier}`;
     if (sentKeys.has(key)) continue;
-    const headline = pct >= 100 ? 'Orçamento estourado' : 'Orçamento perto do limite';
+    const headline = pct >= 100 ? 'Orçamento estourado' : 'Orçamento em 80%+';
     alerts.push({
       key,
-      body: `*Sentinela · ${headline}*\nA categoria *${b.category}* chegou a *${pct}%* (${fmtMoney(b.spent, b.currency)} de ${fmtMoney(b.limit, b.currency)}).`,
+      body: `🚨 *Sentinela · ${headline}*\nCategoria *${b.category}*: *${pct}%* usado (${fmtMoney(b.spent, b.currency)} de ${fmtMoney(b.limit, b.currency)}). Segure a mão.`,
+    });
+  }
+
+  // 2b) Impulse spend brake (> €50 ad-hoc non-fixed spend): enforce 24h pause + 5x rule awareness.
+  for (const sp of input.largeAdhocSpends ?? []) {
+    const key = `sentinel:adhoc50:${sp.id}`;
+    if (sentKeys.has(key)) continue;
+    const fiveX = fmtMoney(sp.amount * 5, sp.currency);
+    alerts.push({
+      key,
+      body: `🛑 *Sentinela · Freio de Impulso (> € 50)*\nGasto avulso registrado: *${sp.description}* (${fmtMoney(sp.amount, sp.currency)} · ${sp.category ?? 'Avulso'}).\n\n- Custo futuro (Regra 5×): *${fiveX}*\n- Passou pela *Pausa de 24h* ou foi impulso?`,
     });
   }
 
@@ -95,7 +115,7 @@ export function evaluateSentinel(input: SentinelInput, sentKeys: Set<string>): S
       const lines = input.billsTomorrow.slice(0, 5).map((b) => `- ${b.description}: ${fmtMoney(b.amount, b.currency)}`).join('\n');
       alerts.push({
         key,
-        body: `*Sentinela · Contas vencendo amanhã*\n${lines}\n\nSe já pagou alguma, pode me avisar por aqui que eu marco como paga.`,
+        body: `📌 *Sentinela · Contas vencendo amanhã*\n${lines}\n\nSe já quitou alguma, avise aqui para dar baixa.`,
       });
     }
   }
@@ -107,7 +127,7 @@ export function evaluateSentinel(input: SentinelInput, sentKeys: Set<string>): S
       const pct = Math.round((input.waterMlToday / input.waterGoalMl) * 100);
       alerts.push({
         key,
-        body: `*Sentinela · Hidratação*\nVocê registrou *${input.waterMlToday} ml* hoje (${pct}% da meta de ${input.waterGoalMl} ml). Que tal tomar um copo agora?`,
+        body: `💧 *Sentinela · Hidratação abaixo da meta*\nRegistrado hoje: *${input.waterMlToday} ml* (${pct}% de ${input.waterGoalMl} ml). Sem desculpa — mande 300 ml pra dentro agora.`,
         action: {
           type: 'log_water_300',
           payload: { ml: 300, date: input.today },

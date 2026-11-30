@@ -56,7 +56,7 @@ async function deliver(db: SupabaseClient, uid: string, notes: Note[], jwk: Json
       if (status === 404 || status === 410) gone.add(s.id);
       else if (status >= 200 && status < 300) sent++;
     }
-    if (log && !note.key.startsWith('run:')) {
+    if (log && !note.key.startsWith('a:')) {
       // Autopilot runs already deliver their full reply from assistant/index.ts.
       const wa = await sendProactiveWhatsApp(db, uid, `*${note.title}*\n${note.body}`).catch(() => ({ sent: false }));
       if (wa.sent) sent++;
@@ -106,40 +106,75 @@ async function scan(db: SupabaseClient, jwk: JsonWebKey) {
 async function runSentinel(db: SupabaseClient, uid: string, tz: string, now: Date, sentKeys: Set<string>): Promise<number> {
   const parts = localParts(tz, now);
   const today = parts.date;
-  const hour = Math.floor(parts.minutes / 60);
+  const hour = Number(parts.time.slice(0, 2));
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+
+  // Respect post-night-shift protected sleep window (Fri=5, Sat=6, Sun=0, Mon=1 between 08:00 and 13:59).
+  if ([0, 1, 5, 6].includes(weekday) && hour >= 8 && hour < 14) {
+    return 0;
+  }
+
   const tomorrow = localParts(tz, new Date(now.getTime() + 86400_000)).date;
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [overdueRes, budgetsRes, monthTxRes, billsTomorrowRes, waterRes, nutritionRes] = await Promise.all([
     db.from('tasks').select('id,title').eq('user_id', uid).eq('completed', false).eq('is_archived', false)
       .not('due_date', 'is', null).lt('due_date', `${today}T00:00:00Z`).limit(30),
-    db.from('budgets').select('category,amount,currency').eq('user_id', uid),
-    db.from('transactions').select('category,amount').eq('user_id', uid).eq('type', 'expense')
-      .gte('date', monthStart).lte('date', today).limit(1000),
-    db.from('transactions').select('description,amount,currency').eq('user_id', uid).eq('type', 'expense')
+    db.from('category_budgets').select('category,monthly_limit,currency').eq('user_id', uid),
+    db.from('transactions').select('id,description,category,amount,original_amount,currency,recurring_template_id,installment_purchase_id,created_at')
+      .eq('user_id', uid).eq('type', 'expense').gte('date', monthStart).lte('date', today).limit(1000),
+    db.from('transactions').select('description,amount,original_amount,currency').eq('user_id', uid).eq('type', 'expense')
       .eq('is_pending', true).eq('date', tomorrow).limit(10),
-    db.from('water_logs').select('amount_ml').eq('user_id', uid).eq('logged_date', today),
+    db.from('water_logs').select('ml').eq('user_id', uid).eq('date', today),
     db.from('user_settings').select('water_goal_ml,display_currency').eq('user_id', uid).maybeSingle(),
   ]);
 
-  const spentByCat = new Map<string, number>();
-  for (const t of (monthTxRes.data ?? []) as { category?: string | null; amount?: number | null }[]) {
-    const cat = String(t.category ?? '').trim();
-    if (!cat) continue;
-    spentByCat.set(cat.toLowerCase(), (spentByCat.get(cat.toLowerCase()) ?? 0) + Number(t.amount ?? 0));
-  }
   const defaultCurrency = String(nutritionRes.data?.display_currency ?? 'BRL');
-  const budgets: SentinelBudget[] = ((budgetsRes.data ?? []) as { category?: string; amount?: number; currency?: string | null }[])
-    .filter((b) => b.category && Number(b.amount ?? 0) > 0)
+  const budgetRows = (budgetsRes.data ?? []) as { category?: string; monthly_limit?: number; currency?: string | null }[];
+  const budgetCurrencyByCat = new Map<string, string>();
+  for (const b of budgetRows) {
+    if (b.category) budgetCurrencyByCat.set(b.category.toLowerCase(), b.currency ?? defaultCurrency);
+  }
+
+  const spentByCat = new Map<string, number>();
+  const largeAdhocSpends: { id: string; description: string; amount: number; currency: string; category: string }[] = [];
+  const twoHoursAgo = now.getTime() - 2 * 3600_000;
+
+  for (const t of (monthTxRes.data ?? []) as {
+    id: string; description?: string; category?: string | null; amount?: number | null; original_amount?: number | null;
+    currency?: string | null; recurring_template_id?: string | null; installment_purchase_id?: string | null; created_at?: string;
+  }[]) {
+    const cat = String(t.category ?? '').trim();
+    const txCur = String(t.currency ?? 'BRL');
+    const targetCur = cat ? (budgetCurrencyByCat.get(cat.toLowerCase()) ?? defaultCurrency) : defaultCurrency;
+    const valInBudgetCur = txCur === targetCur && t.original_amount != null
+      ? Number(t.original_amount)
+      : txCur === 'BRL' && targetCur === 'BRL'
+        ? Number(t.amount ?? 0)
+        : Number(t.original_amount ?? t.amount ?? 0);
+    if (cat) spentByCat.set(cat.toLowerCase(), (spentByCat.get(cat.toLowerCase()) ?? 0) + valInBudgetCur);
+
+    // Non-fixed / ad-hoc spend > €50 (or 50 in display currency) logged in the last 2 hours -> 24h pause / 5x rule check
+    const nativeVal = txCur === 'BRL' ? Number(t.amount ?? 0) : Number(t.original_amount ?? t.amount ?? 0);
+    const fixedCategories = new Set(['moradia', 'contas']);
+    const isFixed = Boolean(t.recurring_template_id || t.installment_purchase_id || fixedCategories.has(cat.toLowerCase()));
+    const createdMs = t.created_at ? Date.parse(t.created_at) : 0;
+    if (!isFixed && txCur === 'EUR' && nativeVal > 50 && createdMs >= twoHoursAgo) {
+      largeAdhocSpends.push({ id: t.id, description: String(t.description ?? 'Gasto avulso'), amount: nativeVal, currency: txCur, category: cat || 'Avulso' });
+    }
+  }
+
+  const budgets: SentinelBudget[] = budgetRows
+    .filter((b) => b.category && Number(b.monthly_limit ?? 0) > 0)
     .map((b) => ({
       category: String(b.category),
-      limit: Number(b.amount),
+      limit: Number(b.monthly_limit),
       spent: spentByCat.get(String(b.category).toLowerCase()) ?? 0,
       currency: b.currency ?? defaultCurrency,
     }));
 
   const overdueRows = (overdueRes.data ?? []) as { id: string; title: string }[];
-  const waterMlToday = ((waterRes.data ?? []) as { amount_ml?: number }[]).reduce((sum, r) => sum + Number(r.amount_ml ?? 0), 0);
+  const waterMlToday = ((waterRes.data ?? []) as { ml?: number }[]).reduce((sum, r) => sum + Number(r.ml ?? 0), 0);
   const waterGoalMl = Number(nutritionRes.data?.water_goal_ml ?? 0);
 
   const alerts = evaluateSentinel({
@@ -149,10 +184,15 @@ async function runSentinel(db: SupabaseClient, uid: string, tz: string, now: Dat
     overdueTaskIds: overdueRows.map((r) => r.id),
     overdueTaskTitles: overdueRows.map((r) => r.title),
     budgets,
-    billsTomorrow: ((billsTomorrowRes.data ?? []) as { description?: string; amount?: number; currency?: string | null }[])
-      .map((b) => ({ description: String(b.description ?? 'Conta'), amount: Number(b.amount ?? 0), currency: b.currency ?? defaultCurrency })),
+    billsTomorrow: ((billsTomorrowRes.data ?? []) as { description?: string; amount?: number; original_amount?: number | null; currency?: string | null }[])
+      .map((b) => {
+        const cur = b.currency ?? defaultCurrency;
+        const amt = cur === 'BRL' ? Number(b.amount ?? 0) : Number(b.original_amount ?? b.amount ?? 0);
+        return { description: String(b.description ?? 'Conta'), amount: amt, currency: cur };
+      }),
     waterMlToday,
     waterGoalMl,
+    largeAdhocSpends,
   }, sentKeys);
 
   let delivered = 0;

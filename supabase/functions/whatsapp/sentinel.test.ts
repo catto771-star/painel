@@ -70,4 +70,15 @@ describe('whatsapp proactive sentinel', () => {
     }, new Set());
     expect(alerts).toHaveLength(0);
   });
+
+  it('emits > €50 ad-hoc impulse brake alert with 5x future cost calculation', () => {
+    const alerts = evaluateSentinel({
+      ...baseInput,
+      largeAdhocSpends: [{ id: 'tx-99', description: 'Jaqueta nova', amount: 80, currency: 'EUR', category: 'Compras' }],
+    }, new Set());
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].key).toBe('sentinel:adhoc50:tx-99');
+    expect(alerts[0].body).toContain('€ 400,00');
+    expect(alerts[0].body).toContain('Pausa de 24h');
+  });
 });

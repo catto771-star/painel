@@ -344,7 +344,7 @@ async function handlePendingAction(
     const date = typeof payload.date === 'string' ? payload.date : new Date().toISOString().slice(0, 10);
     const { error } = await admin
       .from('water_logs')
-      .insert({ user_id: uid, amount_ml: ml, logged_date: date });
+      .insert({ user_id: uid, ml, date });
     if (error) return `Não consegui registrar a água agora: ${error.message}`;
     await admin.from('whatsapp_pending_actions').update({ status: 'executed' }).eq('id', actionId).eq('user_id', uid);
     return `Anotado! Registrei *+${ml} ml de água* hoje. 💧`;
