@@ -305,6 +305,14 @@ describe('threads, screen context, and extended tool args', () => {
     expect(checkArgs('alternar_automacao', { acao: 'pausar' })).toMatchObject({ ok: false });
     expect(checkArgs('listar_automacoes', {})).toEqual({ ok: true, args: {} });
   });
+
+  it('validates read-only Gmail tools (listar_emails, ler_email)', () => {
+    expect(checkArgs('listar_emails', { consulta: 'klarna', nao_lidos: false, limite: 4 }))
+      .toEqual({ ok: true, args: { consulta: 'klarna', nao_lidos: false, limite: 4 } });
+    expect(checkArgs('listar_emails', {})).toEqual({ ok: true, args: { consulta: null, nao_lidos: true, limite: 6 } });
+    expect(checkArgs('ler_email', { id: '18f3ab29c10d4e55' })).toEqual({ ok: true, args: { id: '18f3ab29c10d4e55' } });
+    expect(checkArgs('ler_email', { id: 'bad id!' })).toMatchObject({ ok: false });
+  });
 });
 
 

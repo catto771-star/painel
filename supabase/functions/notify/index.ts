@@ -10,6 +10,8 @@ import { DEFAULT_PREFS, dueNotes, localParts, type Note, type UserData } from '.
 import { sendPush, type PushSubscription } from './webpush.ts';
 import { sendProactiveWhatsApp, sendProactiveWhatsAppButtons } from '../whatsapp/client.ts';
 import { evaluateSentinel, type SentinelBudget } from '../whatsapp/sentinel.ts';
+import { listGmailMessages } from '../gmail/client.ts';
+import { classifyEmailPriority, formatEmailAlert } from '../gmail/lib.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -220,6 +222,30 @@ async function runSentinel(db: SupabaseClient, uid: string, tz: string, now: Dat
       await db.from('notification_log').upsert({ user_id: uid, key: alert.key }, { onConflict: 'user_id,key', ignoreDuplicates: true });
     }
   }
+
+  // Proactive Gmail Sentinel: scan recent unread Primary emails and alert only on high-priority items.
+  const gmailRes = await listGmailMessages(db, uid, {
+    query: 'category:primary is:unread newer_than:1d',
+    maxResults: 8,
+    metadataOnly: true,
+  }).catch(() => ({ error: 'gmail_unavailable' }));
+  if ('messages' in gmailRes) {
+    let emailAlerts = 0;
+    for (const msg of gmailRes.messages) {
+      if (emailAlerts >= 3) break;
+      const key = `sentinel:gmail:${msg.id}`;
+      if (sentKeys.has(key)) continue;
+      const cls = classifyEmailPriority(msg);
+      if (!cls.important) continue;
+      const res = await sendProactiveWhatsApp(db, uid, formatEmailAlert(msg, cls));
+      if (res.sent) {
+        delivered++;
+        emailAlerts++;
+        await db.from('notification_log').upsert({ user_id: uid, key }, { onConflict: 'user_id,key', ignoreDuplicates: true });
+      }
+    }
+  }
+
   return delivered;
 }
 

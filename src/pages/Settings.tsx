@@ -479,10 +479,10 @@ function GoogleCalendar() {
   ].filter(Boolean).join(', ') || 'nada mudou' : null;
 
   return (
-    <Connector name="Google Agenda" status={acc === undefined ? 'checking' : acc ? (acc.last_error ? 'off' : 'ok') : 'off'}>
+    <Connector name="Google Agenda & Gmail (leitura)" status={acc === undefined ? 'checking' : acc ? (acc.last_error ? 'off' : 'ok') : 'off'}>
       {acc === null && (
         <>
-          <p>Seus eventos do Google aparecem na Agenda do Painel, e os compromissos criados aqui vão para o Google. Edições e exclusões valem dos dois lados.</p>
+          <p>Sincroniza sua Agenda nos dois sentidos e permite ao Comandante ler e-mails importantes do Gmail (somente leitura — nunca envia nem apaga nada).</p>
           <button className="btn-primary mt-3" disabled={!!busy} onClick={() => void connect()}>Conectar com o Google</button>
           <p className="mt-2 text-xs text-fg3">O Google vai avisar que o app não foi verificado: em uso pessoal, toque em Avançado → Acessar Painel.</p>
         </>

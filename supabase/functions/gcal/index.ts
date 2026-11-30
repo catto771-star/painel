@@ -14,7 +14,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/gmail.readonly';
 const APP = Deno.env.get('APP_URL') ?? 'https://painel-seven-smoky.vercel.app';
 const REDIRECT = Deno.env.get('GCAL_REDIRECT') ?? `${Deno.env.get('SUPABASE_URL')}/functions/v1/gcal`;
 const API = 'https://www.googleapis.com/calendar/v3';

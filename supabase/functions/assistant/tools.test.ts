@@ -91,6 +91,8 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   listar_automacoes: {},
   criar_automacao: { titulo: 'Briefing', pedido: 'Resuma o dia', hora: '08:00', dias_semana: [1, 2, 3, 4, 5] },
   alternar_automacao: { titulo: 'Briefing', acao: 'pausar' },
+  listar_emails: { consulta: 'klarna', nao_lidos: true, limite: 5 },
+  ler_email: { id: '18f3ab29c10d4e55' },
 };
 
 describe('tools stay inside the user', () => {
