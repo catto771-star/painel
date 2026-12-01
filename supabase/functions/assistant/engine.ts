@@ -32,23 +32,21 @@ export async function converse(
 ): Promise<Reply> {
   const { data: settings } = await scoped(db, uid).select('user_settings', 'timezone,display_name,display_currency,assistant_model').maybeSingle();
   const tz = settings?.timezone ?? 'America/Sao_Paulo';
-  const userModel = (settings?.assistant_model as string | null) ?? 'anthropic/claude-sonnet-4';
+  const userModel = (settings?.assistant_model as string | null) ?? 'openai/gpt-6.2-sol';
   const now = localNow(tz);
   const snap = await snapshot(db, uid, now, tz);
   const userContent: string | ContentPart[] = imageUrl
     ? [{ type: 'text', text: message }, { type: 'image_url', image_url: { url: imageUrl } }]
     : message;
+  const sysText = systemPrompt(now, tz, {
+    name: settings?.display_name,
+    displayCurrency: settings?.display_currency,
+    channel,
+    screenContext,
+    ...snap,
+  });
   const messages: Msg[] = [
-    {
-      role: 'system',
-      content: systemPrompt(now, tz, {
-        name: settings?.display_name,
-        displayCurrency: settings?.display_currency,
-        channel,
-        screenContext,
-        ...snap,
-      }),
-    },
+    { role: 'system', content: sysText },
     ...history(past),
     { role: 'user', content: userContent },
   ];
@@ -81,7 +79,22 @@ export async function converse(
   return { reply, actions, model };
 }
 
-/** One call to OpenRouter; prefers user's model (Claude Sonnet 4 default) with safe fallbacks. */
+/** Formats system message with ephemeral prompt caching for Anthropic/Gemini models on OpenRouter. */
+function withPromptCaching(model: string, messages: Msg[]): unknown[] {
+  const supportsExplicitCache = model.startsWith('anthropic/') || model.startsWith('google/');
+  if (!supportsExplicitCache) return messages;
+  return messages.map((m, idx) => {
+    if (idx === 0 && m.role === 'system' && typeof m.content === 'string') {
+      return {
+        role: 'system',
+        content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }],
+      };
+    }
+    return m;
+  });
+}
+
+/** One call to OpenRouter; prefers user's model (GPT-6.2 Sol default) with safe fallbacks. */
 export async function complete(key: string, messages: Msg[], userModel?: string | null): Promise<{ model: string; message: Msg }> {
   const preferred = Deno.env.get('OPENROUTER_MODEL') || undefined;
   const candidates = withoutSkipped(modelCandidates(preferred, workingModel, userModel), skipped, Date.now());
@@ -95,7 +108,7 @@ export async function complete(key: string, messages: Msg[], userModel?: string 
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Painel' },
-      body: JSON.stringify({ model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.35, max_tokens: 2000 }),
+      body: JSON.stringify({ model, messages: withPromptCaching(model, messages), tools: TOOLS, tool_choice: 'auto', temperature: 0.35, max_tokens: 2000 }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.choices?.[0]?.message) {

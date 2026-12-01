@@ -27,7 +27,7 @@ describe('preferences', () => {
     for (const t of OWN_ROWS_ONLY) expect(EXPORT_TABLES).toContain(t);
   });
   it('formats known and unknown AI model ids cleanly', () => {
-    expect(modelLabel('anthropic/claude-sonnet-4')).toBe('Claude Sonnet 4');
+    expect(modelLabel('openai/gpt-6.2-sol')).toBe('GPT-6.2 Sol');
     expect(modelLabel('custom/my-model')).toBe('my-model');
   });
 });

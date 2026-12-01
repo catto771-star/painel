@@ -88,9 +88,9 @@ describe('api key', () => {
 });
 
 describe('models', () => {
-  it('tries Claude Sonnet 4 and paid models first, then free fallbacks', () => {
+  it('tries GPT-6.2 Sol and paid models first, then free fallbacks', () => {
     const all = modelCandidates();
-    expect(all[0]).toBe('anthropic/claude-sonnet-4');
+    expect(all[0]).toBe('openai/gpt-6.2-sol');
     expect(all.filter((m) => m.endsWith(':free')).length).toBeGreaterThan(0);
     expect(all.findIndex((m) => m.endsWith(':free'))).toBeGreaterThan(all.findIndex((m) => !m.endsWith(':free')));
   });
@@ -312,6 +312,28 @@ describe('threads, screen context, and extended tool args', () => {
     expect(checkArgs('listar_emails', {})).toEqual({ ok: true, args: { consulta: null, nao_lidos: true, limite: 6 } });
     expect(checkArgs('ler_email', { id: '18f3ab29c10d4e55' })).toEqual({ ok: true, args: { id: '18f3ab29c10d4e55' } });
     expect(checkArgs('ler_email', { id: 'bad id!' })).toMatchObject({ ok: false });
+  });
+
+  it('validates dynamic routine modification and scientific knowledge base tools', () => {
+    expect(checkArgs('excluir_compromisso', { titulo: 'Deslocamento', data: '2026-11-30' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Deslocamento', data: '2026-11-30' } });
+    expect(checkArgs('excluir_tarefa', { titulo: 'Welfare Check' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Welfare Check' } });
+    expect(checkArgs('excluir_lembrete', { titulo: 'Permissões' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Permissões' } });
+    expect(checkArgs('atualizar_nota', { titulo: 'Filmes', texto: '- Eles Vivem (1988)' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Filmes', texto: '- Eles Vivem (1988)', modo: 'anexar' } });
+    expect(checkArgs('salvar_conhecimento_cientifico', {
+      dominio: 'treino',
+      titulo: 'Volume semanal de hipertrofia',
+      resumo: '10 a 20 séries válidas por músculo na semana maximizam hipertrofia.',
+      regra_pratica: 'Manter 12-16 séries válidas/sem por grupo muscular principal.',
+      fonte: 'Schoenfeld et al.',
+    })).toMatchObject({ ok: true, args: { dominio: 'treino', status: 'rascunho' } });
+    expect(checkArgs('consultar_base_cientifica', { dominio: 'treino' }))
+      .toEqual({ ok: true, args: { dominio: 'treino', busca: null, status: 'aprovado' } });
+    expect(checkArgs('aprovar_conhecimento_cientifico', { titulo: 'Volume', acao: 'aprovar' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Volume', acao: 'aprovar' } });
   });
 });
 

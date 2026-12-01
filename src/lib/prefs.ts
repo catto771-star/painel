@@ -42,11 +42,13 @@ export const OWN_ROWS_ONLY = ['foods', 'exercises', 'set_types'];
 export const NOT_EXPORTED = ['push_subscriptions', 'notification_log', 'fx_rates'];
 
 export const AI_MODELS = [
-  { id: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', note: 'Mais autônomo e preciso (recomendado)' },
-  { id: 'anthropic/claude-3.7-sonnet', label: 'Claude 3.7 Sonnet', note: 'Alternativa Anthropic rápida e estável' },
-  { id: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro', note: 'Contexto longo e forte em fotos/análises' },
-  { id: 'openai/gpt-4.1-mini', label: 'GPT-4.1 mini', note: 'Rápido e econômico para comandos diários' },
-  { id: 'deepseek/deepseek-chat-v3.1', label: 'DeepSeek V3.1', note: 'Econômico' },
+  { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', note: 'Melhor custo-benefício e rápido ($2/$10 — recomendado)' },
+  { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'Excelente em autonomia e ferramentas ($2/$10)' },
+  { id: 'google/gemini-4-neon', label: 'Gemini 4 Neon', note: 'Máxima precisão científica e menor alucinação ($3/$15)' },
+  { id: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', note: 'Forte em fotos/PDFs e econômico ($1.50/$7.50)' },
+  { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Ultra econômico para comandos diários ($0.10/$0.50)' },
+  { id: 'anthropic/claude-opus-5.5', label: 'Claude Opus 5.5', note: 'Teto máximo para análises pesadas ($4/$20)' },
+  { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', note: 'Ultra barato ($0.05/$0.57)' },
 ] as const;
 
 export function modelLabel(id: string): string {

@@ -93,6 +93,13 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   alternar_automacao: { titulo: 'Briefing', acao: 'pausar' },
   listar_emails: { consulta: 'klarna', nao_lidos: true, limite: 5 },
   ler_email: { id: '18f3ab29c10d4e55' },
+  excluir_compromisso: { titulo: 'Deslocamento', data: '2026-11-30' },
+  excluir_tarefa: { titulo: 'Welfare Check' },
+  excluir_lembrete: { titulo: 'Permissões' },
+  atualizar_nota: { titulo: 'Filmes', texto: '- Eles Vivem' },
+  salvar_conhecimento_cientifico: { dominio: 'treino', titulo: 'MIT', resumo: 'Alta intensidade técnica', regra_pratica: 'Séries até falha técnica', fonte: 'Waldemar Guimarães' },
+  consultar_base_cientifica: { dominio: 'treino' },
+  aprovar_conhecimento_cientifico: { titulo: 'MIT', acao: 'aprovar' },
 };
 
 describe('tools stay inside the user', () => {

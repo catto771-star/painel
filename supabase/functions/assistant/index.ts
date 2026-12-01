@@ -112,7 +112,14 @@ async function processRuns(db: Db, key: string, uid: string | null) {
     let output = '';
     try {
       if (!a?.prompt) throw new Error('A automação não tem pedido.');
-      const out = await converse(db, run.user_id, key, a.prompt, []);
+      const since = new Date(Date.now() - 18 * 3600_000).toISOString();
+      const { data: recentChat } = await scoped(db, run.user_id)
+        .select('chat_messages', 'content,is_user,created_at,metadata')
+        .gte('created_at', since)
+        .order('created_at', { ascending: false })
+        .limit(16);
+      const pastToday = ((recentChat ?? []) as StoredMessage[]).reverse();
+      const out = await converse(db, run.user_id, key, a.prompt, pastToday, null, null, 'whatsapp');
       output = out.reply;
       await scoped(db, run.user_id).insert('chat_messages', {
         content: out.reply, is_user: false,
