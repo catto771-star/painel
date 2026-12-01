@@ -34,6 +34,7 @@ export async function snapshot(db: Db, uid: string, now: LocalNow, tz: string) {
     { data: projects },
     { data: banks },
     { data: memories },
+    { data: diary },
   ] = await Promise.all([
     own.select('tasks', 'title,due_date').eq('completed', false).eq('is_archived', false).not('due_date', 'is', null).lte('due_date', endToday).limit(40),
     own.select('habits', 'name,schedule_days,frequency').eq('is_archived', false),
@@ -42,6 +43,7 @@ export async function snapshot(db: Db, uid: string, now: LocalNow, tz: string) {
     own.select('projects', 'name').eq('is_template', false).is('archived_at', null).in('status', ['active', 'planning']).limit(12),
     own.select('banks', 'name,currency').order('name').limit(10),
     own.select('assistant_memories', 'category,content').order('updated_at', { ascending: false }).limit(30),
+    own.select('diary_entries', 'content').eq('date', now.date).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
   const today = (tasks ?? []).filter((t) => t.due_date >= startToday);
   return {
@@ -53,6 +55,7 @@ export async function snapshot(db: Db, uid: string, now: LocalNow, tz: string) {
     projects: (projects ?? []).map((p) => p.name),
     accounts: (banks ?? []).map((b) => ({ name: b.name, currency: b.currency ?? 'BRL' })),
     memories: (memories ?? []).map((m) => ({ category: m.category, content: m.content })),
+    diaryToday: typeof diary?.content === 'string' && diary.content.trim() ? diary.content.trim().slice(0, 1200) : undefined,
   };
 }
 
@@ -1525,6 +1528,122 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       const { error } = await own.update('scientific_knowledge', { status: nextStatus, updated_at: new Date().toISOString() }).eq('id', id);
       if (error) return fail(error);
       return { feito: `Registro científico ${nextStatus === 'aprovado' ? 'APROVADO como referência oficial' : 'arquivado'}${title ? `: "${title}"` : ''}` };
+    }
+
+    case 'quitar_conta_pendente': {
+      let id = a.id as string | null;
+      let label = '';
+      if (!id) {
+        const { data: all } = await own.select('transactions', 'id,description,date,original_amount,amount,currency').eq('is_pending', true).order('date').limit(40);
+        const found = matchByName((all ?? []).map((t) => ({ id: t.id, name: t.description })), String(a.descricao));
+        if (!found.length) return { erro: `nenhuma conta pendente encontrada com "${a.descricao}"` };
+        id = found[0].id;
+        label = found[0].name;
+      }
+      const patch: Record<string, unknown> = { is_pending: false };
+      if (a.data_pagamento) patch.date = a.data_pagamento;
+      const { error } = await own.update('transactions', patch).eq('id', id);
+      if (error) return fail(error);
+      return {
+        feito: `Conta marcada como paga (sem duplicar)${label ? `: "${label}"` : ''}`,
+        link: '/financas',
+      };
+    }
+
+    case 'registrar_diario_dia': {
+      const line = `[${now.time}] ${String(a.evento)}`;
+      const { data: existing } = await own.select('diary_entries', 'id,content').eq('date', now.date).order('updated_at', { ascending: false }).limit(1).maybeSingle();
+      if (existing?.id) {
+        const nextContent = existing.content ? `${existing.content}\n${line}` : line;
+        const patch: Record<string, unknown> = { content: nextContent, updated_at: new Date().toISOString() };
+        if (a.humor != null) patch.mood = a.humor;
+        const { error } = await own.update('diary_entries', patch).eq('id', existing.id);
+        if (error) return fail(error);
+      } else {
+        const { error } = await own.insert('diary_entries', {
+          date: now.date,
+          title: `Diário Operacional — ${now.date.split('-').reverse().join('/')}`,
+          content: line,
+          ...(a.humor != null ? { mood: a.humor } : {}),
+        });
+        if (error) return fail(error);
+      }
+      return { feito: `Registrado no Diário Operacional de hoje: "${String(a.evento).slice(0, 80)}"` };
+    }
+
+    case 'pular_rotina_hoje': {
+      let id = a.id as string | null;
+      let title = '';
+      if (!id) {
+        const { data: all } = await own.select('automations', 'id,title').eq('is_active', true).limit(40);
+        const found = matchByName((all ?? []).map((x) => ({ id: x.id, name: x.title })), String(a.titulo));
+        if (!found.length) return { erro: `nenhuma rotina ativa encontrada com "${a.titulo}"` };
+        id = found[0].id;
+        title = found[0].name;
+      }
+      const { error } = await own.update('automations', { last_run_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', id);
+      if (error) return fail(error);
+      return { feito: `Rotina pulada apenas hoje (segue ativa normalmente nos próximos dias)${title ? `: "${title}"` : ''}`, link: '/piloto-automatico' };
+    }
+
+    case 'editar_tarefa': {
+      let id = a.id as string | null;
+      let currentTitle = '';
+      if (!id) {
+        const { data: all } = await own.select('tasks', 'id,title').eq('is_archived', false).order('created_at', { ascending: false }).limit(80);
+        const found = matchByName((all ?? []).map((t) => ({ id: t.id, name: t.title })), String(a.titulo));
+        if (!found.length) return { erro: `nenhuma tarefa encontrada com "${a.titulo}"` };
+        id = found[0].id;
+        currentTitle = found[0].name;
+      }
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (a.novo_titulo) patch.title = a.novo_titulo;
+      if (a.descricao !== null) patch.description = a.descricao;
+      if (a.prioridade) patch.priority = a.prioridade;
+      if (a.tags) patch.tags = a.tags;
+      if (a.status) {
+        patch.status = a.status;
+        patch.completed = a.status === 'completed';
+        patch.completed_at = a.status === 'completed' ? new Date().toISOString() : null;
+      }
+      const { error } = await own.update('tasks', patch).eq('id', id);
+      if (error) return fail(error);
+      if (a.projeto) {
+        const { data: projs } = await own.select('projects', 'id,name').eq('is_template', false).is('archived_at', null);
+        const foundProj = matchByName((projs ?? []).map((p) => ({ id: p.id, name: p.name })), String(a.projeto));
+        if (foundProj.length) {
+          await db.from('project_tasks').upsert({ project_id: foundProj[0].id, task_id: id, position: 0 }, { onConflict: 'project_id,task_id', ignoreDuplicates: true });
+        }
+      }
+      return { feito: `Tarefa atualizada: "${a.novo_titulo || currentTitle || id}"`, link: '/tarefas' };
+    }
+
+    case 'mesclar_notas': {
+      const term = String(a.busca).toLowerCase();
+      const { data: all, error } = await own.select('knowledge_blocks', 'id,title,content_text,created_at').order('created_at', { ascending: true }).limit(80);
+      if (error) return fail(error);
+      const matches = ((all ?? []) as { id: string; title: string; content_text: string }[])
+        .filter((n) => `${n.title} ${n.content_text}`.toLowerCase().includes(term));
+      if (matches.length < 2) {
+        return { erro: `encontrei apenas ${matches.length} nota(s) com "${a.busca}" — são necessárias ao menos 2 para mesclar` };
+      }
+      const mergedText = matches
+        .map((n) => `• ${n.title}\n${n.content_text.trim()}`)
+        .join('\n\n---\n\n')
+        .slice(0, 12000);
+      const keep = matches[0];
+      const dropIds = matches.slice(1).map((n) => n.id);
+      const { error: upErr } = await own.update('knowledge_blocks', {
+        title: String(a.titulo_destino),
+        content: textToBlocks(mergedText),
+        content_text: mergedText,
+        updated_at: new Date().toISOString(),
+      }).eq('id', keep.id);
+      if (upErr) return fail(upErr);
+      for (const dropId of dropIds) {
+        await own.delete('knowledge_blocks').eq('id', dropId);
+      }
+      return { feito: `${matches.length} notas consolidadas em "${String(a.titulo_destino)}"`, link: '/conhecimento' };
     }
   }
   return { erro: 'ferramenta desconhecida' };

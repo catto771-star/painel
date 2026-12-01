@@ -100,6 +100,11 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   salvar_conhecimento_cientifico: { dominio: 'treino', titulo: 'MIT', resumo: 'Alta intensidade técnica', regra_pratica: 'Séries até falha técnica', fonte: 'Waldemar Guimarães' },
   consultar_base_cientifica: { dominio: 'treino' },
   aprovar_conhecimento_cientifico: { titulo: 'MIT', acao: 'aprovar' },
+  quitar_conta_pendente: { descricao: 'Aluguel' },
+  registrar_diario_dia: { evento: 'Acordou 11:30' },
+  pular_rotina_hoje: { titulo: 'Check de Despertar' },
+  editar_tarefa: { titulo: 'DS Lodge', prioridade: 'alta' },
+  mesclar_notas: { busca: 'filme', titulo_destino: 'Lista de filmes' },
 };
 
 describe('tools stay inside the user', () => {

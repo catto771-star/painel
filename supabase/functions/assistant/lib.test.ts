@@ -335,6 +335,27 @@ describe('threads, screen context, and extended tool args', () => {
     expect(checkArgs('aprovar_conhecimento_cientifico', { titulo: 'Volume', acao: 'aprovar' }))
       .toEqual({ ok: true, args: { id: null, titulo: 'Volume', acao: 'aprovar' } });
   });
+
+  it('validates pending bill settlement, daily diary, skip routine, task edit, and note merge tools', () => {
+    expect(checkArgs('quitar_conta_pendente', { descricao: 'Aluguel', data_pagamento: '2026-12-01' }))
+      .toEqual({ ok: true, args: { id: null, descricao: 'Aluguel', data_pagamento: '2026-12-01' } });
+    expect(checkArgs('registrar_diario_dia', { evento: 'Acordou 11:30 sem snooze', humor: 4 }))
+      .toEqual({ ok: true, args: { evento: 'Acordou 11:30 sem snooze', humor: 4 } });
+    expect(checkArgs('pular_rotina_hoje', { titulo: 'Check de Despertar' }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'Check de Despertar' } });
+    expect(checkArgs('editar_tarefa', { titulo: 'DS Lodge', prioridade: 'alta', status: 'em_andamento', tags: ['Trabalho'] }))
+      .toEqual({ ok: true, args: { id: null, titulo: 'DS Lodge', novo_titulo: null, descricao: null, prioridade: 'high', status: 'in_progress', tags: ['Trabalho'], projeto: null } });
+    expect(checkArgs('editar_tarefa', { titulo: 'DS Lodge' })).toMatchObject({ ok: false });
+    expect(checkArgs('mesclar_notas', { busca: 'filme', titulo_destino: 'Sugestões de filmes — Tamiris' }))
+      .toEqual({ ok: true, args: { busca: 'filme', titulo_destino: 'Sugestões de filmes — Tamiris' } });
+
+    const prompt = systemPrompt({ date: '2026-12-01', time: '14:00', weekday: 2 }, 'Europe/Dublin', {
+      tasksToday: [], tasksLate: 0, habitsToday: [], goals: [],
+      diaryToday: '[11:37] Acordou sem snooze; aula NED cancelada.',
+    });
+    expect(prompt).toContain('Diário operacional de hoje');
+    expect(prompt).toContain('Acordou sem snooze');
+  });
 });
 
 
