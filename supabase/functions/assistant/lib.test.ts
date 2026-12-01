@@ -356,6 +356,45 @@ describe('threads, screen context, and extended tool args', () => {
     expect(prompt).toContain('Diário operacional de hoje');
     expect(prompt).toContain('Acordou sem snooze');
   });
+
+  it('injects structured persona at the top of systemPrompt and validates atualizar_personalidade', () => {
+    expect(checkArgs('atualizar_personalidade', {})).toMatchObject({ ok: false });
+    expect(checkArgs('atualizar_personalidade', {
+      nome: 'Comandante',
+      firmeza: 'implacavel',
+      nota_evolucao: 'Cobrar mais firme quando pular inglês',
+    })).toEqual({
+      ok: true,
+      args: {
+        nome: 'Comandante',
+        arquetipo: null,
+        tom: null,
+        firmeza: 'implacavel',
+        emojis: null,
+        adicionar_principio: null,
+        adicionar_regra: null,
+        nota_evolucao: 'Cobrar mais firme quando pular inglês',
+      },
+    });
+
+    const p = systemPrompt({ date: '2026-12-01', time: '08:00', weekday: 2 }, 'Europe/Dublin', {
+      tasksToday: [], tasksLate: 0, habitsToday: [], goals: [],
+      persona: {
+        name: 'Comandante',
+        archetype: 'Major Jack Reacher + Jocko Willink',
+        tone: 'Seco, analítico e direto',
+        firmness: 'implacavel',
+        emojis: 'funcional',
+        principles: ['Decida como um sistema binário.'],
+        rules: ['Nunca usar clichês de chatbot.'],
+        evolution_notes: ['Cobrar foco no visto'],
+      },
+    });
+    expect(p.startsWith('# IDENTIDADE E PERSONALIDADE')).toBe(true);
+    expect(p).toContain('Você é **Comandante**');
+    expect(p).toContain('Decida como um sistema binário.');
+    expect(p).toContain('Cobrar foco no visto');
+  });
 });
 
 

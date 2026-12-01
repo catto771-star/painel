@@ -2,7 +2,7 @@
 // user explicitly (selects, updates and deletes filtered by user_id, inserts
 // carrying it), so the same code is safe under row level security (chat) and
 // with the service role (the autopilot's AI requests, where RLS does not apply).
-import { addDays, localNow, textToBlocks, zonedToUtc, matchByName, type LocalNow, type ToolArgs, type UndoSpec } from './lib.ts';
+import { addDays, localNow, textToBlocks, zonedToUtc, matchByName, normalizePersona, type AssistantPersona, type LocalNow, type ToolArgs, type UndoSpec } from './lib.ts';
 import { getGmailMessageDetail, listGmailMessages } from '../gmail/client.ts';
 import { classifyEmailPriority } from '../gmail/lib.ts';
 
@@ -1644,6 +1644,41 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
         await own.delete('knowledge_blocks').eq('id', dropId);
       }
       return { feito: `${matches.length} notas consolidadas em "${String(a.titulo_destino)}"`, link: '/conhecimento' };
+    }
+
+    case 'atualizar_personalidade': {
+      const { data: row, error: readErr } = await own.select('user_settings', 'assistant_persona').maybeSingle();
+      if (readErr) return fail(readErr);
+      const cur: AssistantPersona = normalizePersona(row?.assistant_persona) ?? {
+        name: 'Assistente',
+        archetype: '',
+        tone: '',
+        firmness: 'equilibrado',
+        emojis: 'funcional',
+        principles: [],
+        rules: [],
+        evolution_notes: [],
+      };
+      const next: AssistantPersona = {
+        ...cur,
+        ...(a.nome ? { name: String(a.nome) } : {}),
+        ...(a.arquetipo ? { archetype: String(a.arquetipo) } : {}),
+        ...(a.tom ? { tone: String(a.tom) } : {}),
+        ...(a.firmeza ? { firmness: a.firmeza as AssistantPersona['firmness'] } : {}),
+        ...(a.emojis ? { emojis: a.emojis as AssistantPersona['emojis'] } : {}),
+        principles: a.adicionar_principio && !cur.principles.includes(String(a.adicionar_principio))
+          ? [...cur.principles, String(a.adicionar_principio)].slice(0, 12)
+          : cur.principles,
+        rules: a.adicionar_regra && !cur.rules.includes(String(a.adicionar_regra))
+          ? [...cur.rules, String(a.adicionar_regra)].slice(0, 12)
+          : cur.rules,
+        evolution_notes: a.nota_evolucao && !cur.evolution_notes.includes(String(a.nota_evolucao))
+          ? [...cur.evolution_notes, String(a.nota_evolucao)].slice(0, 15)
+          : cur.evolution_notes,
+      };
+      const { error } = await own.upsert('user_settings', { assistant_persona: next }, { onConflict: 'user_id' });
+      if (error) return fail(error);
+      return { feito: `Personalidade atualizada (${next.name} · cobrança ${next.firmness})`, link: '/configuracoes?secao=conectores' };
     }
   }
   return { erro: 'ferramenta desconhecida' };

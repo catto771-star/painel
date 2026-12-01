@@ -11,6 +11,10 @@ import { SECTIONS } from '../components/Layout';
 import { Field, FieldGroup, PageHeader } from '../components/ui';
 import { InstallCard, NotificationsCard } from './NotificationSettings';
 import { formatWhatsAppPhone, freeWindowHoursLeft, normalizeWhatsAppPhone, type WhatsAppLinkRow } from '../lib/whatsapp';
+import {
+  EMOJI_OPTIONS, FIRMNESS_OPTIONS, PERSONA_PRESETS, normalizePersona,
+  type AssistantPersona, type PersonaEmojis, type PersonaFirmness,
+} from '../lib/persona';
 
 const GROUPS = [
   { key: 'conta', label: 'Conta', icon: UserRound },
@@ -23,16 +27,32 @@ const GROUPS = [
 ] as const;
 type Group = (typeof GROUPS)[number]['key'];
 
-interface Row { display_name: string | null; timezone: string; display_currency: Currency; height_cm: number | null; sex: 'M' | 'F' | null; assistant_model: string }
-const EMPTY: Row = { display_name: null, timezone: 'America/Sao_Paulo', display_currency: 'BRL', height_cm: null, sex: null, assistant_model: 'anthropic/claude-sonnet-4' };
+interface Row {
+  display_name: string | null;
+  timezone: string;
+  display_currency: Currency;
+  height_cm: number | null;
+  sex: 'M' | 'F' | null;
+  assistant_model: string;
+  assistant_persona: AssistantPersona | null;
+}
+const EMPTY: Row = {
+  display_name: null,
+  timezone: 'America/Sao_Paulo',
+  display_currency: 'BRL',
+  height_cm: null,
+  sex: null,
+  assistant_model: 'openai/gpt-6.2-sol',
+  assistant_persona: null,
+};
 
 /** The settings row of the signed-in user, read once and saved field by field. */
 function useSettingsRow() {
   const [row, setRow] = useState<Row>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    void supabase.from('user_settings').select('display_name,timezone,display_currency,height_cm,sex,assistant_model').maybeSingle().then(({ data }) => {
-      if (data) setRow({ ...EMPTY, ...data } as Row);
+    void supabase.from('user_settings').select('display_name,timezone,display_currency,height_cm,sex,assistant_model,assistant_persona').maybeSingle().then(({ data }) => {
+      if (data) setRow({ ...EMPTY, ...data, assistant_persona: normalizePersona(data.assistant_persona) } as Row);
       setLoaded(true);
     });
   }, []);
@@ -289,6 +309,7 @@ function Connectors({ s }: { s: S }) {
           )}
         <p className="mt-1 text-xs text-fg3">Créditos e chaves em openrouter.ai, em Settings → Credits e Keys.</p>
       </Connector>
+      <AssistantPersonaCard s={s} />
       <AssistantMemories />
       <WhatsAppConnector />
       <Connector name="Cotações (Banco Central do Brasil)" status="ok">
@@ -301,6 +322,256 @@ function Connectors({ s }: { s: S }) {
       </Connector>
       <GoogleCalendar />
     </>
+  );
+}
+
+const BLANK_PERSONA: AssistantPersona = {
+  name: '',
+  archetype: '',
+  tone: '',
+  firmness: 'equilibrado',
+  emojis: 'funcional',
+  principles: [],
+  rules: [],
+  evolution_notes: [],
+};
+
+function AssistantPersonaCard({ s }: { s: ReturnType<typeof useSettingsRow> }) {
+  const [draft, setDraft] = useState<AssistantPersona | null>(s.row.assistant_persona);
+  const [newPrinciple, setNewPrinciple] = useState('');
+  const [newRule, setNewRule] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
+
+  useEffect(() => {
+    setDraft(s.row.assistant_persona);
+  }, [s.row.assistant_persona]);
+
+  async function persist(next: AssistantPersona | null) {
+    setSaving(true);
+    setSavedMsg('');
+    const normalized = normalizePersona(next);
+    const ok = await s.save({ assistant_persona: normalized });
+    setSaving(false);
+    if (ok) setSavedMsg(normalized ? `Personalidade "${normalized.name}" salva.` : 'Voltou para o modo padrão (neutro).');
+  }
+
+  function applyPreset(preset: AssistantPersona | null) {
+    const clone = preset ? {
+      ...preset,
+      principles: [...preset.principles],
+      rules: [...preset.rules],
+      evolution_notes: [...preset.evolution_notes],
+    } : null;
+    setDraft(clone);
+    void persist(clone);
+  }
+
+  function patch(partial: Partial<AssistantPersona>) {
+    setSavedMsg('');
+    setDraft((cur) => ({ ...(cur ?? BLANK_PERSONA), ...partial }));
+  }
+
+  function addPrinciple() {
+    const t = newPrinciple.trim();
+    if (!t) return;
+    const base = draft ?? BLANK_PERSONA;
+    if (!base.principles.includes(t)) patch({ principles: [...base.principles, t].slice(0, 12) });
+    setNewPrinciple('');
+  }
+
+  function addRule() {
+    const t = newRule.trim();
+    if (!t) return;
+    const base = draft ?? BLANK_PERSONA;
+    if (!base.rules.includes(t)) patch({ rules: [...base.rules, t].slice(0, 12) });
+    setNewRule('');
+  }
+
+  return (
+    <Card title="Personalidade do Assistente">
+      <p className="mb-4 text-sm text-fg2">
+        Define quem o agente é, como ele fala, o nível de cobrança e os princípios que guiam todas as respostas (Chat, WhatsApp e Piloto Automático). Você também pode pedir ajustes direto na conversa.
+      </p>
+
+      <div className="mb-4">
+        <p className="mb-2 text-xs font-medium text-fg3">Perfis prontos</p>
+        <div className="flex flex-wrap gap-2">
+          {PERSONA_PRESETS.map((p) => {
+            const active = (p.persona === null && draft === null) || (p.persona !== null && draft?.name === p.persona.name);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p.persona)}
+                className={`rounded-lg border px-3 py-1.5 text-left text-xs transition-colors ${active ? 'border-accent bg-raised text-fg' : 'border-hair text-fg2 hover:bg-raised/60 hover:text-fg'}`}
+                title={p.description}
+              >
+                <span className="font-medium">{p.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {draft ? (
+        <div className="space-y-4 border-t border-hair pt-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Nome do agente">
+              <input
+                className="input"
+                value={draft.name}
+                onChange={(e) => patch({ name: e.target.value })}
+                placeholder="Ex.: Comandante"
+                maxLength={60}
+              />
+            </Field>
+            <Field label="Nível de cobrança">
+              <select
+                className="input"
+                value={draft.firmness}
+                onChange={(e) => patch({ firmness: e.target.value as PersonaFirmness })}
+              >
+                {FIRMNESS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label} — {o.hint}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          <Field label="Arquétipo / Referência">
+            <input
+              className="input"
+              value={draft.archetype}
+              onChange={(e) => patch({ archetype: e.target.value })}
+              placeholder="Ex.: Oficial comandante militar (Major Jack Reacher + Jocko Willink)"
+              maxLength={220}
+            />
+          </Field>
+
+          <Field label="Tom de voz e postura">
+            <textarea
+              className="input min-h-[84px] py-2"
+              value={draft.tone}
+              onChange={(e) => patch({ tone: e.target.value })}
+              placeholder="Descreva como o agente deve falar, cobrar e reagir às falhas e vitórias."
+              maxLength={600}
+            />
+          </Field>
+
+          <Field label="Uso de emojis">
+            <select
+              className="input"
+              value={draft.emojis}
+              onChange={(e) => patch({ emojis: e.target.value as PersonaEmojis })}
+            >
+              {EMOJI_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </Field>
+
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-fg2">Princípios permanentes ({draft.principles.length})</p>
+            <div className="mb-2 flex gap-2">
+              <input
+                className="input min-w-0 flex-1"
+                value={newPrinciple}
+                onChange={(e) => setNewPrinciple(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPrinciple(); } }}
+                placeholder="Adicionar princípio de mentalidade…"
+                maxLength={300}
+              />
+              <button type="button" className="btn-secondary shrink-0" onClick={addPrinciple} disabled={!newPrinciple.trim()}>Adicionar</button>
+            </div>
+            {draft.principles.length > 0 && (
+              <ul className="divide-y divide-hair border-y border-hair text-xs">
+                {draft.principles.map((pr, idx) => (
+                  <li key={idx} className="flex items-start justify-between gap-2 py-2">
+                    <span className="text-fg2"><span className="text-fg3">{idx + 1}.</span> {pr}</span>
+                    <button
+                      type="button"
+                      className="btn-icon shrink-0 text-fg3 hover:text-bad"
+                      onClick={() => patch({ principles: draft.principles.filter((_, i) => i !== idx) })}
+                      aria-label="Remover princípio"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-fg2">Regras de voz e limites ({draft.rules.length})</p>
+            <div className="mb-2 flex gap-2">
+              <input
+                className="input min-w-0 flex-1"
+                value={newRule}
+                onChange={(e) => setNewRule(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addRule(); } }}
+                placeholder="Ex.: Nunca usar clichês de chatbot; sempre citar números exatos"
+                maxLength={280}
+              />
+              <button type="button" className="btn-secondary shrink-0" onClick={addRule} disabled={!newRule.trim()}>Adicionar</button>
+            </div>
+            {draft.rules.length > 0 && (
+              <ul className="divide-y divide-hair border-y border-hair text-xs">
+                {draft.rules.map((r, idx) => (
+                  <li key={idx} className="flex items-start justify-between gap-2 py-2">
+                    <span className="text-fg2">{r}</span>
+                    <button
+                      type="button"
+                      className="btn-icon shrink-0 text-fg3 hover:text-bad"
+                      onClick={() => patch({ rules: draft.rules.filter((_, i) => i !== idx) })}
+                      aria-label="Remover regra"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {draft.evolution_notes.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-fg2">Evolução aprendida em conversa ({draft.evolution_notes.length})</p>
+              <ul className="divide-y divide-hair border-y border-hair text-xs">
+                {draft.evolution_notes.map((n, idx) => (
+                  <li key={idx} className="flex items-start justify-between gap-2 py-2">
+                    <span className="text-fg2">{n}</span>
+                    <button
+                      type="button"
+                      className="btn-icon shrink-0 text-fg3 hover:text-bad"
+                      onClick={() => patch({ evolution_notes: draft.evolution_notes.filter((_, i) => i !== idx) })}
+                      aria-label="Remover ajuste"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button type="button" className="btn-primary" disabled={saving} onClick={() => void persist(draft)}>
+              {saving ? 'Salvando…' : 'Salvar personalidade'}
+            </button>
+            {savedMsg && <span className="text-xs text-fg2" role="status">{savedMsg}</span>}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-hair px-3 py-2.5 text-xs text-fg2">
+          <span>Modo padrão ativo (assistente neutro). Escolha um perfil acima ou crie do zero.</span>
+          <button type="button" className="btn-secondary shrink-0" onClick={() => setDraft({ ...BLANK_PERSONA, name: 'Comandante' })}>
+            Criar personalidade
+          </button>
+        </div>
+      )}
+    </Card>
   );
 }
 

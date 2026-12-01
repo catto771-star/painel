@@ -105,6 +105,7 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   pular_rotina_hoje: { titulo: 'Check de Despertar' },
   editar_tarefa: { titulo: 'DS Lodge', prioridade: 'alta' },
   mesclar_notas: { busca: 'filme', titulo_destino: 'Lista de filmes' },
+  atualizar_personalidade: { nome: 'Comandante', firmeza: 'implacavel', nota_evolucao: 'Cobrar firme no treino' },
 };
 
 describe('tools stay inside the user', () => {

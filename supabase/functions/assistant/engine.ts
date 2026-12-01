@@ -1,7 +1,7 @@
 // Shared autonomous multi-step AI conversation engine used by both the web
 // assistant (assistant/index.ts) and the WhatsApp agent (whatsapp/index.ts).
 import {
-  TOOLS, WRITES, checkArgs, history, keyHint, maskKey, modelCandidates, pickFreeModels,
+  TOOLS, WRITES, checkArgs, history, keyHint, maskKey, modelCandidates, normalizePersona, pickFreeModels,
   skipFor, withoutSkipped, localNow, systemPrompt, type StoredMessage, type UndoSpec,
 } from './lib.ts';
 import { runTool, scoped, snapshot, type Db } from './tools.ts';
@@ -30,9 +30,10 @@ export async function converse(
   screenContext: ScreenCtx = null,
   channel: 'web' | 'whatsapp' = 'web',
 ): Promise<Reply> {
-  const { data: settings } = await scoped(db, uid).select('user_settings', 'timezone,display_name,display_currency,assistant_model').maybeSingle();
+  const { data: settings } = await scoped(db, uid).select('user_settings', 'timezone,display_name,display_currency,assistant_model,assistant_persona').maybeSingle();
   const tz = settings?.timezone ?? 'America/Sao_Paulo';
   const userModel = (settings?.assistant_model as string | null) ?? 'openai/gpt-6.2-sol';
+  const persona = normalizePersona(settings?.assistant_persona);
   const now = localNow(tz);
   const snap = await snapshot(db, uid, now, tz);
   const userContent: string | ContentPart[] = imageUrl
@@ -43,6 +44,7 @@ export async function converse(
     displayCurrency: settings?.display_currency,
     channel,
     screenContext,
+    persona,
     ...snap,
   });
   const messages: Msg[] = [
@@ -53,8 +55,9 @@ export async function converse(
   const actions: ActionRecord[] = [];
   let reply = '';
   let model = '';
+  const temperature = persona ? 0.5 : 0.35;
   for (let round = 0; round < 10; round++) {
-    const res = await complete(key, messages, userModel);
+    const res = await complete(key, messages, userModel, temperature);
     model = res.model;
     const choice = res.message;
     if (!choice.tool_calls?.length) { reply = typeof choice.content === 'string' ? choice.content.trim() : ''; break; }
@@ -95,7 +98,7 @@ function withPromptCaching(model: string, messages: Msg[]): unknown[] {
 }
 
 /** One call to OpenRouter; prefers user's model (GPT-6.2 Sol default) with safe fallbacks. */
-export async function complete(key: string, messages: Msg[], userModel?: string | null): Promise<{ model: string; message: Msg }> {
+export async function complete(key: string, messages: Msg[], userModel?: string | null, temperature = 0.35): Promise<{ model: string; message: Msg }> {
   const preferred = Deno.env.get('OPENROUTER_MODEL') || undefined;
   const candidates = withoutSkipped(modelCandidates(preferred, workingModel, userModel), skipped, Date.now());
   let last = '';
@@ -108,7 +111,7 @@ export async function complete(key: string, messages: Msg[], userModel?: string 
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Painel' },
-      body: JSON.stringify({ model, messages: withPromptCaching(model, messages), tools: TOOLS, tool_choice: 'auto', temperature: 0.35, max_tokens: 2000 }),
+      body: JSON.stringify({ model, messages: withPromptCaching(model, messages), tools: TOOLS, tool_choice: 'auto', temperature, max_tokens: 2000 }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.choices?.[0]?.message) {
