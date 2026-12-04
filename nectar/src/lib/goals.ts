@@ -55,17 +55,21 @@ export function linkedBankIdsOf(goal: Pick<Goal, 'linked_bank_id' | 'linked_bank
 /**
  * Sums the BRL balances of all accounts linked to a financial goal and converts
  * the combined total into the goal's native currency using today's exchange rates.
+ * A null balance (rate missing for that account's currency) is skipped, never
+ * counted as 0; if every linked account is unknown, the result is undefined.
  */
 export function sumLinkedAccountsInGoalCurrency(
   goal: Pick<Goal, 'currency' | 'linked_bank_id' | 'linked_bank_ids'>,
   banks: Pick<Bank, 'id'>[],
-  balanceBrlOf: (bankId: string) => number,
+  balanceBrlOf: (bankId: string) => number | null,
   rates?: Partial<Record<'USD' | 'EUR', number>>,
 ): number | undefined {
   const ids = linkedBankIdsOf(goal);
   if (!ids.length) return undefined;
   const known = new Set(banks.map((b) => b.id));
-  const totalBrl = reais(ids.filter((id) => known.has(id)).reduce((sum, id) => sum + cents(balanceBrlOf(id)), 0));
+  const values = ids.filter((id) => known.has(id)).map((id) => balanceBrlOf(id)).filter((v): v is number => v !== null);
+  if (!values.length) return undefined;
+  const totalBrl = reais(values.reduce((sum, v) => sum + cents(v), 0));
   const cur = goalCurrency(goal);
   if (cur === 'BRL') return totalBrl;
   const rate = rates?.[cur];
@@ -84,7 +88,10 @@ export function currentValue(goal: Goal, src: Sources): number {
     return (src.completions ?? []).filter((c) => c.habit_id === habit.id && c.completed_date >= goal.start_date &&
       (!goal.target_date || c.completed_date <= goal.target_date) && isDone(habit, c)).length;
   }
-  if (goal.goal_type === 'financial' && linkedBankIdsOf(goal).length > 0) return src.bankBalance ?? 0;
+  // When the linked balance is unknown (every linked account's rate is
+  // missing), treat the goal as at its start value — not as a confirmed
+  // zero balance. The Home patrimônio card shows "—" in that case.
+  if (goal.goal_type === 'financial' && linkedBankIdsOf(goal).length > 0) return src.bankBalance ?? Number(goal.start_value);
   const list = mine(goal, src.entries);
   if (goal.measure === 'last') return list.length ? Number(list[list.length - 1].value) : Number(goal.start_value);
   return Number(goal.start_value) + list.reduce((s, e) => s + Number(e.value), 0);
