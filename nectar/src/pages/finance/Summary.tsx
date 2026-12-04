@@ -43,9 +43,13 @@ export default function Summary({ f, year, month, onPay }: { f: Finance; year: n
   const [donutMode, setDonutMode] = useState<'auto' | 'categorias' | 'contas'>('auto');
   const fx = useRates(null);
   const today = toDay(new Date());
+  // Without today's rates a foreign account cannot be valued in reais:
+  // balances used to silently show as 0. Show a notice instead.
+  const hasForeignBanks = f.banks.rows.some((b) => (b.currency ?? 'BRL') !== 'BRL');
+  const ratesMissing = hasForeignBanks && !fx.rates;
   const occ = recurringInMonth(f.activeTemplates, f.txs.rows, f.skips.rows, year, month);
   const s = monthSummary(f.txs.rows, occ, year, month);
-  const worth = netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today);
+  const worth = ratesMissing ? null : netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today, fx.rates);
   const daily = dailyExpenses(f.txs.rows, year, month);
   const categories = byCategory(f.txs.rows, 'expense', year, month);
   const budgetRows = evaluateBudgets(f.budgets.rows, f.txs.rows, year, month, today, fx.rates);
@@ -60,7 +64,7 @@ export default function Summary({ f, year, month, onPay }: { f: Finance; year: n
   const projection = useMemo(() => projectCashFlow({
     startDay: today,
     days: 30,
-    startingBalance: worth,
+    startingBalance: worth ?? 0,
     templates: f.activeTemplates,
     txs: f.txs.rows,
     skips: f.skips.rows,
@@ -69,14 +73,14 @@ export default function Summary({ f, year, month, onPay }: { f: Finance; year: n
   }), [today, worth, f.activeTemplates, f.txs.rows, f.skips.rows, f.cards.rows, f.payments.rows]);
 
   const worthCurve = useMemo(
-    () => netWorthHistory(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, 6, today),
-    [f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, today],
+    () => (ratesMissing ? [] : netWorthHistory(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, 6, today, fx.rates)),
+    [f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, today, ratesMissing, fx.rates],
   );
 
   const saveRate = s.income > 0 ? Math.max(0, Math.min(100, Math.round((s.leftover / s.income) * 100))) : 0;
   const accountRows = f.banks.rows.map((b) => ({
     bank: b,
-    balance: bankBalance(b, f.txs.rows, f.transfers.rows, f.payments.rows, today),
+    balance: ratesMissing ? 0 : bankBalance(b, f.txs.rows, f.transfers.rows, f.payments.rows, today, fx.rates),
   }));
   const positiveSum = accountRows.reduce((acc, r) => acc + Math.max(0, r.balance), 0);
   const bankSlices = accountRows.map((r) => ({
@@ -108,7 +112,9 @@ export default function Summary({ f, year, month, onPay }: { f: Finance; year: n
       <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Resumo do mês">
         <div className="card flex min-w-0 flex-col justify-between">
           <div className="label">Patrimônio total</div>
-          {f.loading ? <Skeleton className="mt-3 h-7 w-32" /> : (
+          {f.loading ? <Skeleton className="mt-3 h-7 w-32" /> : ratesMissing ? (
+            <div className="mt-3 text-sm text-fg2">{fx.error ? `Cotação indisponível (${fx.error})` : 'Buscando a cotação para converter as contas em moeda estrangeira…'}</div>
+          ) : (
             <Figure value={money(worth)} className="mt-3 block truncate text-[28px] leading-none font-medium text-fg" />
           )}
           <div className="mt-3 text-xs text-fg3">
@@ -212,7 +218,12 @@ export default function Summary({ f, year, month, onPay }: { f: Finance; year: n
       </div>
 
       {/* Physical Matte Carbon / Titanium Bank Cards (Moment 2) */}
-      {accountRows.length > 0 && (
+      {ratesMissing && (
+        <section className="card mb-6" aria-label="Contas" role="alert">
+          {fx.error ? `Cotação indisponível (${fx.error}); os saldos em moeda estrangeira não podem ser convertidos agora.` : 'Buscando a cotação para converter as contas em moeda estrangeira…'}
+        </section>
+      )}
+      {accountRows.length > 0 && !ratesMissing && (
         <section className="mb-6" aria-label="Suas contas">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[15px] leading-6 font-medium text-fg">Carteiras e contas</h2>

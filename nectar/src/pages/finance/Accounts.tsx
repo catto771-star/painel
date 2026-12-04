@@ -8,6 +8,7 @@ import { bankBalance, cardUsed, invoices, netWorth, type Card, type Invoice } fr
 import { DonutChart } from '../../components/Charts';
 import { Empty, Field, Figure, Modal } from '../../components/ui';
 import { BankForm, CardForm, TransferForm } from './forms';
+import { useRates } from './useRates';
 import type { Finance } from './useFinance';
 
 const I = { size: 16, strokeWidth: 1.5 } as const;
@@ -18,15 +19,25 @@ export default function Accounts({ f }: { f: Finance }) {
   const [transfer, setTransfer] = useState(false);
   const [paying, setPaying] = useState<{ card: Card; inv: Invoice } | null>(null);
   const today = toDay(new Date());
-  const totalWorth = netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today);
+  const fx = useRates(null);
+  // Without today's rates a foreign account cannot be valued in reais:
+  // balances used to silently show as 0. Show a notice instead.
+  const hasForeignBanks = f.banks.rows.some((b) => (b.currency ?? 'BRL') !== 'BRL');
+  const ratesMissing = hasForeignBanks && !fx.rates;
+  const totalWorth = ratesMissing ? 0 : netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today, fx.rates);
   const accountRows = f.banks.rows.map((b) => ({
     bank: b,
-    balance: bankBalance(b, f.txs.rows, f.transfers.rows, f.payments.rows, today),
+    balance: ratesMissing ? 0 : bankBalance(b, f.txs.rows, f.transfers.rows, f.payments.rows, today, fx.rates),
   }));
   const positiveSum = accountRows.reduce((s, r) => s + Math.max(0, r.balance), 0);
 
   return (
     <div className="grid gap-6 xl:grid-cols-2">
+      {ratesMissing && (
+        <div className="card xl:col-span-2" role="alert">
+          {fx.error ? `Cotação indisponível (${fx.error}); os saldos em moeda estrangeira não podem ser convertidos agora.` : 'Buscando a cotação para converter as contas em moeda estrangeira…'}
+        </div>
+      )}
       <section className="space-y-4">
         <div className="flex items-center gap-2">
           <h2 className="mr-auto font-medium">Contas</h2>
@@ -83,7 +94,7 @@ export default function Accounts({ f }: { f: Finance }) {
                         <rect x="0.5" y="0.5" width="33" height="23" rx="4.5" fill="#a1a1aa" fillOpacity="0.22" stroke="#a1a1aa" strokeOpacity="0.55" strokeWidth="1" />
                         <path d="M11 1v22M23 1v22M1 9h10M23 9h10M1 15h10M23 15h10" stroke="#e4e4e7" strokeOpacity="0.4" strokeWidth="1" />
                       </svg>
-                      <Figure value={money(balance)} className="truncate text-[24px] leading-none font-medium text-[#ededed]" />
+                      <Figure value={ratesMissing ? '—' : money(balance)} className="truncate text-[24px] leading-none font-medium text-[#ededed]" />
                     </div>
                     <div className="flex items-center gap-3">
                       <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">

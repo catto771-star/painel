@@ -5,6 +5,7 @@ import { addMonths, averageLeftoverRate, byCategory, cents, monthlyFlow, netWort
 import { projectCashFlow, type HorizonDays } from '../../lib/cashflow';
 import { AreaChart, ColumnChart, DonutChart, RankedBars } from '../../components/Charts';
 import { Stat } from '../../components/ui';
+import { useRates } from './useRates';
 import type { Finance } from './useFinance';
 
 const HORIZONS: HorizonDays[] = [30, 60, 90];
@@ -15,10 +16,15 @@ export default function Analysis({ f, year, month }: { f: Finance; year: number;
   const [months, setMonths] = useState(6);
   const [horizon, setHorizon] = useState<HorizonDays>(30);
   const today = toDay(new Date());
-  const worth = netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today);
+  const fx = useRates(null);
+  // Without today's rates a foreign account cannot be valued in reais:
+  // balances used to silently show as 0. Show a notice instead.
+  const hasForeignBanks = f.banks.rows.some((b) => (b.currency ?? 'BRL') !== 'BRL');
+  const ratesMissing = hasForeignBanks && !fx.rates;
+  const worth = ratesMissing ? 0 : netWorth(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, today, fx.rates);
   const worthCurve = useMemo(
-    () => netWorthHistory(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, months, today),
-    [f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, months, today],
+    () => (ratesMissing ? [] : netWorthHistory(f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, months, today, fx.rates)),
+    [f.banks.rows, f.txs.rows, f.transfers.rows, f.payments.rows, year, month, months, today, ratesMissing, fx.rates],
   );
 
   const projection = useMemo(() => projectCashFlow({
@@ -72,10 +78,15 @@ export default function Analysis({ f, year, month }: { f: Finance; year: number;
 
   return (
     <>
+      {ratesMissing && (
+        <div className="card mb-6" role="alert">
+          {fx.error ? `Cotação indisponível (${fx.error}); o patrimônio em moeda estrangeira não pode ser convertido agora.` : 'Buscando a cotação para converter as contas em moeda estrangeira…'}
+        </div>
+      )}
       {/* 30 / 60 / 90-day Cash Flow Projection */}
       <div className="mb-6 space-y-4">
         <section className="card grid grid-cols-2 gap-6 lg:grid-cols-4" aria-label="Resumo da previsão de caixa">
-          <Stat label="Saldo hoje" value={money(projection.startingBalance)} hint={`${f.banks.rows.length} ${f.banks.rows.length === 1 ? 'conta' : 'contas'}`} />
+          <Stat label="Saldo hoje" value={ratesMissing ? '—' : money(projection.startingBalance)} hint={`${f.banks.rows.length} ${f.banks.rows.length === 1 ? 'conta' : 'contas'}`} />
           <Stat
             label={`Previsto em ${horizon}d`}
             value={<span className={projection.endingBalance < 0 ? 'text-negative' : ''}>{money(projection.endingBalance)}</span>}
