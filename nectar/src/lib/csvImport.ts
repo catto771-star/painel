@@ -143,8 +143,11 @@ export function isDuplicateTx(
   existing: readonly Tx[],
 ): boolean {
   const candDesc = searchKey(candidate.description);
+  const gapDays = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
   return existing.some((t) => {
-    if (t.date !== candidate.date || t.type !== candidate.type) return false;
+    // The same entry may clear a day or two later (or be dated a day early
+    // by the bank), so a 3-day window counts as the same launch.
+    if (gapDays(t.date, candidate.date) > 3 || t.type !== candidate.type) return false;
     const sameCurrency = (t.currency ?? 'BRL') === candidate.currency;
     const compareAmt = sameCurrency && t.currency && t.currency !== 'BRL' && t.original_amount != null
       ? Number(t.original_amount)
