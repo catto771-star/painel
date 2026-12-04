@@ -22,7 +22,7 @@ import { goalRows, nextHabitQuickValue, projectRows } from '../lib/homeProgress'
 import { PACE_LABEL, currentValue, sumLinkedAccountsInGoalCurrency, type Goal, type GoalEntry } from '../lib/goals';
 import { HEALTH_LABEL, projectProgress, projectUpcomingPlan } from '../lib/projects';
 import {
-  MissingRateError, bankBalance, netWorth, netWorthHistory, type Bank, type Card, type InvoicePayment,
+  MissingRateError, bankBalance, safeNetWorth, safeNetWorthHistory, type Bank, type Card, type InvoicePayment,
   type RecurringTemplate, type Skip, type Transfer, type Tx,
 } from '../lib/finance';
 import { projectCashFlow } from '../lib/cashflow';
@@ -164,10 +164,15 @@ export default function Home() {
   // balances used to silently show as 0. Show '—' instead until they load.
   const hasForeignBanks = banks.rows.some((b) => (b.currency ?? 'BRL') !== 'BRL');
   const ratesMissing = hasForeignBanks && !fx.rates;
-  const worth = ratesMissing ? 0 : netWorth(banks.rows, txs.rows, transfers.rows, payments.rows, today, fx.rates);
+  // fx.rates can load yet still lack a specific currency: the safe helpers
+  // return null then, instead of throwing MissingRateError.
+  const worthOrNull = ratesMissing ? null : safeNetWorth(banks.rows, txs.rows, transfers.rows, payments.rows, today, fx.rates);
+  const rateError = !ratesMissing && worthOrNull === null;
+  const ratesUnavailable = ratesMissing || rateError;
+  const worth = worthOrNull ?? 0;
   const worthSeries = useMemo(
-    () => (ratesMissing ? [] : netWorthHistory(banks.rows, txs.rows, transfers.rows, payments.rows, curYear, curMonth, 6, today, fx.rates)),
-    [banks.rows, txs.rows, transfers.rows, payments.rows, curYear, curMonth, today, ratesMissing, fx.rates],
+    () => (ratesUnavailable ? [] : safeNetWorthHistory(banks.rows, txs.rows, transfers.rows, payments.rows, curYear, curMonth, 6, today, fx.rates)),
+    [banks.rows, txs.rows, transfers.rows, payments.rows, curYear, curMonth, today, ratesUnavailable, fx.rates],
   );
   const activeTemplates = useMemo(
     () => templates.rows.filter((t) => !t.deleted_at),
@@ -209,15 +214,17 @@ export default function Home() {
   const projectList = projectRows(projects.projects.rows, (p) => projectPct(p.id), today);
 
   const bankById = new Map(banks.rows.map((x) => [x.id, x]));
-  const balanceBrlOf = (id: string) => {
+  // Null means "unknown": the rate for this account's currency is missing.
+  // Callers must not count it as 0 — sumLinkedAccountsInGoalCurrency skips
+  // null balances, and the patrimônio card shows "—" while rates are
+  // unavailable. A bank that does not exist is unknown too.
+  const balanceBrlOf = (id: string): number | null => {
     const bank = bankById.get(id);
-    if (!bank) return 0;
+    if (!bank) return null;
     try {
       return bankBalance(bank, txs.rows, transfers.rows, payments.rows, undefined, fx.rates);
     } catch (e) {
-      // A linked foreign account without a rate yet: count as 0 for now
-      // instead of crashing the home screen.
-      if (e instanceof MissingRateError) return 0;
+      if (e instanceof MissingRateError) return null;
       throw e;
     }
   };
@@ -358,7 +365,7 @@ export default function Home() {
         <Link to="/financas" className="card glow flex flex-col justify-between">
           <div className="label">Patrimônio total</div>
           <div className="figure mt-3 truncate text-[28px] leading-none font-medium text-fg">
-            {loadingFinance || ratesMissing ? '—' : money(worth)}
+            {loadingFinance || ratesUnavailable ? '—' : money(worth)}
           </div>
           <div className="mt-3 text-xs text-fg3">
             {banks.rows.length} {plural(banks.rows.length, 'conta ativa', 'contas ativas')}

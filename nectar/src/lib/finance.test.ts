@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MissingRateError, averageLeftoverRate, bankBalance, byCategory, cardUsed, dailyExpenses, installmentSchedule, invoiceFor, invoices,
-  monthlyFlow, monthSummary, netWorth, netWorthHistory, recurringInMonth, variableProjection, monthlyEquivalent,
+  monthlyFlow, monthSummary, netWorth, netWorthHistory, recurringInMonth, safeBankBalance, safeNetWorth, safeNetWorthHistory, variableProjection, monthlyEquivalent,
   type Bank, type Card, type RecurringTemplate, type Tx,
 } from './finance';
 
@@ -101,6 +101,12 @@ describe('accounts in another currency', () => {
     // €10 at the entry's rate, not at today's 6.4672.
     expect(bankBalance(revolut, [lunch], [], [], undefined, RATES) / RATE).toBeCloseTo(1194 - 10, 2);
   });
+  it('returns null instead of throwing when a specific rate is missing', () => {
+    expect(safeBankBalance(revolut, [], [], [])).toBeNull();
+    expect(safeNetWorth([revolut], [], [], [])).toBeNull();
+    expect(safeNetWorthHistory([revolut], [], [], [], 2026, 11, 3)).toEqual([]);
+    expect(safeBankBalance(revolut, [], [], [], undefined, RATES)).toBeCloseTo(1194 * RATE, 2);
+  });
 });
 
 describe('weekly entries', () => {
@@ -168,6 +174,11 @@ describe('the month', () => {
     expect(monthSummary(txs, occ, 2026, 11)).toEqual({
       received: 6000, toReceive: 0, spent: 600, toSpend: 1900, income: 6000, expense: 2500, leftover: 3500, variable: 400,
     });
+  });
+  it('does not match a different purchase of the same amount in another category', () => {
+    const other = tx({ amount: 1800, date: '2026-11-11', category: 'Lazer', description: 'Bilhetes' });
+    const occOther = recurringInMonth([rent, salary], [...txs, other], [], 2026, 11);
+    expect(occOther.find((o) => o.template.id === 'rent')?.paid).toBeNull();
   });
   it('does not count a recurring bill twice when it was paid by hand, without the link', () => {
     const manualRent = tx({ amount: 1800, date: '2026-11-11', category: 'Moradia', description: 'Aluguel' });

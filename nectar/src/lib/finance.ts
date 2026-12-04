@@ -142,7 +142,12 @@ export function matchesRecurring(t: RecurringTemplate, x: Tx, date: Day): boolea
   if (x.recurring_template_id === t.id) return true;
   if (x.type !== t.type || gapDays(x.date, date) > 3) return false;
   const sameDescription = x.description.trim().toLowerCase() === t.description.trim().toLowerCase();
-  return sameDescription || cents(x.amount) === cents(t.amount);
+  if (sameDescription) return true;
+  // Amount alone is too loose: a different purchase of the same value
+  // within 3 days would be marked as the recurring payment. When the
+  // description does not match, also require the same category
+  // (both uncategorised counts as the same).
+  return x.category === t.category && cents(x.amount) === cents(t.amount);
 }
 
 /** The dates a recurring entry falls on in a month, with whether each was paid or skipped. */
@@ -278,6 +283,42 @@ export function netWorthHistory(
       value: netWorth(banks, txs, transfers, payments, date, rates),
     };
   });
+}
+
+/**
+ * Non-throwing versions of the balance helpers for screens: a foreign
+ * account whose rate is missing for a specific currency returns null
+ * (unknown) instead of crashing the screen, so the caller can show "—".
+ * Other errors are rethrown.
+ */
+export function safeBankBalance(bank: Bank, txs: Tx[], transfers: Transfer[], payments: InvoicePayment[], upTo?: Day, rates?: FxRates): number | null {
+  try {
+    return bankBalance(bank, txs, transfers, payments, upTo, rates);
+  } catch (e) {
+    if (e instanceof MissingRateError) return null;
+    throw e;
+  }
+}
+
+export function safeNetWorth(banks: Bank[], txs: Tx[], transfers: Transfer[], payments: InvoicePayment[], upTo?: Day, rates?: FxRates): number | null {
+  try {
+    return netWorth(banks, txs, transfers, payments, upTo, rates);
+  } catch (e) {
+    if (e instanceof MissingRateError) return null;
+    throw e;
+  }
+}
+
+export function safeNetWorthHistory(
+  banks: Bank[], txs: Tx[], transfers: Transfer[], payments: InvoicePayment[],
+  year: number, month: number, count: number, today?: Day, rates?: FxRates,
+): NetWorthPoint[] {
+  try {
+    return netWorthHistory(banks, txs, transfers, payments, year, month, count, today, rates);
+  } catch (e) {
+    if (e instanceof MissingRateError) return [];
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
