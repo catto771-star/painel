@@ -38,12 +38,14 @@ export const EXPORT_TABLES = [
 
 /** Catalogs that mix built-in rows (no owner) with the user's own: only the user's go in the export. */
 export const OWN_ROWS_ONLY = ['foods', 'exercises', 'set_types'];
-/** Left out on purpose: device keys and send log (per device), and the public exchange-rate cache. */
-export const NOT_EXPORTED = ['push_subscriptions', 'notification_log', 'fx_rates'];
+/** Left out on purpose: device keys and send log (per device), external connector hashes, and the public exchange-rate cache. */
+export const NOT_EXPORTED = ['push_subscriptions', 'notification_log', 'fx_rates', 'mcp_api_keys'];
 
 export const AI_MODELS = [
   { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', note: 'Melhor custo-benefício e rápido ($2/$10 — recomendado)' },
   { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5', note: 'Excelente em autonomia e ferramentas ($2/$10)' },
+  { id: 'meta/muse-wonder', label: 'Meta Muse Wonder', note: 'Modelo agêntico fronteira da Meta para tarefas complexas' },
+  { id: 'meta/muse-ember', label: 'Meta Muse Ember', note: 'Modelo agêntico rápido e econômico da Meta' },
   { id: 'google/gemini-4-neon', label: 'Gemini 4 Neon', note: 'Máxima precisão científica e menor alucinação ($3/$15)' },
   { id: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', note: 'Forte em fotos/PDFs e econômico ($1.50/$7.50)' },
   { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', note: 'Ultra econômico para comandos diários ($0.10/$0.50)' },

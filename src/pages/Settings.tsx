@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bell, Bot, Check, Database, Download, HeartPulse, Plug, SlidersHorizontal, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { Bell, Bot, Check, Copy, Database, Download, HeartPulse, Plug, SlidersHorizontal, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { write } from '../lib/useTable';
 import { applyTheme, readTheme, type Theme } from '../lib/theme';
@@ -15,6 +15,7 @@ import {
   EMOJI_OPTIONS, FIRMNESS_OPTIONS, PERSONA_PRESETS, normalizePersona,
   type AssistantPersona, type PersonaEmojis, type PersonaFirmness,
 } from '../lib/persona';
+import { generateMcpKey, mcpEndpointUrl, type McpKeyRow } from '../lib/mcp';
 
 const GROUPS = [
   { key: 'conta', label: 'Conta', icon: UserRound },
@@ -312,6 +313,7 @@ function Connectors({ s }: { s: S }) {
       <AssistantPersonaCard s={s} />
       <AssistantMemories />
       <WhatsAppConnector />
+      <McpConnectorCard />
       <Connector name="Cotações (Banco Central do Brasil)" status="ok">
         <p>Dólar e euro pela PTAX, sem cadastro. Reserva: Banco Central Europeu.</p>
         <button className="btn-ghost -ml-2 mt-2" onClick={testFx}>Testar agora</button>
@@ -322,6 +324,125 @@ function Connectors({ s }: { s: S }) {
       </Connector>
       <GoogleCalendar />
     </>
+  );
+}
+
+function McpConnectorCard() {
+  const [keys, setKeys] = useState<McpKeyRow[]>([]);
+  const [label, setLabel] = useState('Meta Muse (Pipa)');
+  const [freshKey, setFreshKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState<'url' | 'key' | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const endpoint = mcpEndpointUrl((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? 'https://uwmimcybutzjoaoqsooy.supabase.co');
+
+  async function load() {
+    const { data } = await supabase
+      .from('mcp_api_keys')
+      .select('id,label,key_prefix,last_used_at,revoked_at,created_at')
+      .is('revoked_at', null)
+      .order('created_at', { ascending: false });
+    setKeys((data ?? []) as McpKeyRow[]);
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  async function createKey(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !label.trim()) return;
+    setBusy(true);
+    const { rawKey, keyPrefix, keyHash } = await generateMcpKey();
+    const ok = await write(supabase.from('mcp_api_keys').insert({
+      label: label.trim().slice(0, 60),
+      key_prefix: keyPrefix,
+      key_hash: keyHash,
+    }));
+    setBusy(false);
+    if (ok) {
+      setFreshKey(rawKey);
+      void load();
+    }
+  }
+
+  async function revoke(id: string) {
+    if (await write(supabase.from('mcp_api_keys').update({ revoked_at: new Date().toISOString() }).eq('id', id))) {
+      setKeys((list) => list.filter((k) => k.id !== id));
+    }
+  }
+
+  function copyText(text: string, which: 'url' | 'key') {
+    void navigator.clipboard?.writeText(text);
+    setCopied(which);
+    setTimeout(() => setCopied(null), 2000);
+  }
+
+  return (
+    <Connector name="Servidor MCP do Painel (Meta Muse / Agentes Externos)" status={keys.length > 0 ? 'ok' : 'off'}>
+      <p className="mb-3">
+        Conecta agentes autônomos externos (como Meta Muse / Pipa, Claude ou Cursor) às 50+ ferramentas do Painel com chave dedicada e revogável, sem expor sua chave administrativa do Supabase.
+      </p>
+
+      <div className="mb-4">
+        <Field label="URL do Servidor MCP / Conector">
+          <div className="flex gap-2">
+            <input className="input font-mono text-xs" readOnly value={endpoint} />
+            <button type="button" className="btn-secondary shrink-0" onClick={() => copyText(endpoint, 'url')}>
+              {copied === 'url' ? <><Check className="mr-1 inline h-3.5 w-3.5" />Copiado</> : <><Copy className="mr-1 inline h-3.5 w-3.5" />Copiar</>}
+            </button>
+          </div>
+        </Field>
+      </div>
+
+      {freshKey && (
+        <div className="mb-4 rounded-lg border border-accent bg-raised p-3 text-xs">
+          <p className="mb-1.5 font-medium text-fg">Guarde agora — esta chave só aparece uma vez:</p>
+          <div className="flex items-center gap-2">
+            <input className="input font-mono text-xs" readOnly value={freshKey} />
+            <button type="button" className="btn-primary shrink-0" onClick={() => copyText(freshKey, 'key')}>
+              {copied === 'key' ? 'Copiada!' : 'Copiar chave'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={createKey} className="mb-3 flex flex-wrap gap-2">
+        <input
+          className="input min-w-0 flex-1"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="Identificação (ex.: Meta Muse Pipa)"
+          maxLength={60}
+        />
+        <button className="btn-secondary shrink-0" disabled={busy || !label.trim()}>
+          {busy ? 'Gerando…' : 'Gerar nova chave'}
+        </button>
+      </form>
+
+      {keys.length > 0 && (
+        <ul className="divide-y divide-hair border-t border-hair text-xs">
+          {keys.map((k) => (
+            <li key={k.id} className="flex items-center justify-between gap-2 py-2">
+              <div>
+                <span className="font-medium text-fg">{k.label}</span>{' '}
+                <span className="font-mono text-fg3">({k.key_prefix})</span>
+                {k.last_used_at && (
+                  <span className="ml-2 text-fg3">· último uso {new Date(k.last_used_at).toLocaleDateString('pt-BR')}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn-icon shrink-0 text-fg3 hover:text-bad"
+                onClick={() => void revoke(k.id)}
+                aria-label={`Revogar chave ${k.label}`}
+                title="Revogar chave"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Connector>
   );
 }
 
