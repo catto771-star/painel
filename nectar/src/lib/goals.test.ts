@@ -24,6 +24,8 @@ describe('current value', () => {
     expect(currentValue(goal({ goal_type: 'financial', linked_bank_id: 'b' }), { entries: [entry('2026-11-02', 99)], bankBalance: 1500 })).toBe(1500);
     expect(currentValue(goal({ goal_type: 'financial', linked_bank_ids: ['b1', 'b2'] }), { entries: [], bankBalance: 2450 })).toBe(2450);
     expect(currentValue(goal({ goal_type: 'financial' }), { entries: [entry('2026-11-02', 300), entry('2026-11-09', 200)] })).toBe(500);
+    // Linked balance unknown (rate missing) -> at the start value, not a confirmed zero.
+    expect(currentValue(goal({ goal_type: 'financial', linked_bank_id: 'b', start_value: 1000 }), { entries: [], bankBalance: undefined })).toBe(1000);
     const habit = { id: 'h', target_value: 1 } as Habit;
     const c = (d: string, value = 1) => ({ id: d, habit_id: 'h', completed_date: d, value });
     expect(currentValue(goal({ goal_type: 'habit', linked_habit_id: 'h' }), {
@@ -52,6 +54,10 @@ describe('multi-currency and multi-account goals', () => {
 
     // No linked accounts -> undefined (manual aportes mode)
     expect(sumLinkedAccountsInGoalCurrency(goal({ goal_type: 'financial' }), banks, (id) => balances[id] ?? 0)).toBeUndefined();
+    // Unknown balances (rate missing) are skipped, never counted as 0;
+    // all unknown -> undefined.
+    expect(sumLinkedAccountsInGoalCurrency(brlGoal, banks, (id) => (id === 'revolut' ? 6200 : null))).toBe(6200);
+    expect(sumLinkedAccountsInGoalCurrency(brlGoal, banks, () => null)).toBeUndefined();
     // Missing exchange rate -> 0 until quote loads
     expect(sumLinkedAccountsInGoalCurrency(eurGoal, banks, (id) => balances[id] ?? 0, {})).toBe(0);
   });
