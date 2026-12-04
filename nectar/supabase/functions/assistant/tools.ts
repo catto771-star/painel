@@ -317,20 +317,59 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       return { contas: (data ?? []).map((b) => ({ id: b.id, nome: b.name, moeda: b.currency ?? 'BRL', saldo_inicial: b.initial_balance })) };
     }
 
+    case 'listar_transacoes': {
+      const from = typeof a.inicio === 'string' && a.inicio ? a.inicio : `${now.date.slice(0, 7)}-01`;
+      const to = typeof a.fim === 'string' && a.fim ? a.fim : now.date;
+      const limite = Math.min(Math.max(Number(a.limite) || 50, 1), 200);
+      let q = own.select('transactions', 'id,date,description,type,amount,currency,original_amount,fx_rate,category,bank_id,is_pending')
+        .gte('date', from).lte('date', to).order('date', { ascending: false }).limit(limite);
+      if (typeof a.conta === 'string' && a.conta) {
+        const { data: banks } = await own.select('banks', 'id,name');
+        const found = matchByName(banks ?? [], a.conta);
+        if (!found.length) return { erro: `conta não encontrada: "${a.conta}"` };
+        q = q.eq('bank_id', found[0].id);
+      }
+      if (typeof a.categoria === 'string' && a.categoria) q = q.eq('category', a.categoria);
+      const { data, error } = await q;
+      if (error) return fail(error);
+      return {
+        periodo: `${from} a ${to}`,
+        total: (data ?? []).length,
+        lancamentos: (data ?? []).map((r) => ({
+          id: r.id, data: r.date, descricao: r.description, tipo: r.type,
+          valor_brl: Number(r.amount), moeda: r.currency ?? 'BRL',
+          valor_original: r.original_amount != null ? Number(r.original_amount) : null,
+          cotacao: r.fx_rate != null ? Number(r.fx_rate) : null,
+          categoria: r.category, conta_id: r.bank_id, pendente: r.is_pending,
+        })),
+      };
+    }
+
     case 'resumo_financeiro': {
       const from = `${a.ano}-${String(a.mes).padStart(2, '0')}-01`;
       const to = addDays(Number(a.mes) === 12 ? `${Number(a.ano) + 1}-01-01` : `${a.ano}-${String(Number(a.mes) + 1).padStart(2, '0')}-01`, -1);
       const { data, error } = await own.select('transactions', 'type,amount,currency,original_amount,category,is_pending').gte('date', from).lte('date', to);
       if (error) return fail(error);
       const rows = data ?? [];
-      const sum = (t: string) => Math.round(rows.filter((r) => r.type === t).reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
+      // Paid and expected stay apart, like the app's month summary: pending
+      // entries count as expected, not as spent.
+      const sum = (t: string, pending: boolean) => Math.round(rows.filter((r) => r.type === t && r.is_pending === pending).reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
       const byCat = new Map<string, number>();
       for (const r of rows.filter((x) => x.type === 'expense')) byCat.set(r.category ?? 'Sem categoria', (byCat.get(r.category ?? 'Sem categoria') ?? 0) + Number(r.amount));
+      const receitasRecebidas = sum('income', false);
+      const receitasAReceber = sum('income', true);
+      const despesasPagas = sum('expense', false);
+      const despesasPrevistas = sum('expense', true);
       return {
-        mes: `${String(a.mes).padStart(2, '0')}/${a.ano}`, receitas_brl: sum('income'), despesas_brl: sum('expense'), saldo_brl: Math.round((sum('income') - sum('expense')) * 100) / 100,
+        mes: `${String(a.mes).padStart(2, '0')}/${a.ano}`,
+        receitas_recebidas_brl: receitasRecebidas, receitas_a_receber_brl: receitasAReceber,
+        despesas_pagas_brl: despesasPagas, despesas_previstas_brl: despesasPrevistas,
+        receitas_brl: Math.round((receitasRecebidas + receitasAReceber) * 100) / 100,
+        despesas_brl: Math.round((despesasPagas + despesasPrevistas) * 100) / 100,
+        saldo_brl: Math.round((receitasRecebidas + receitasAReceber - despesasPagas - despesasPrevistas) * 100) / 100,
         pendentes: rows.filter((r) => r.is_pending).length,
         maiores_categorias: [...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([categoria, valor]) => ({ categoria, valor_brl: Math.round(valor * 100) / 100 })),
-        observacao: 'Valores totais consolidados em BRL (regime de competência).',
+        observacao: 'Valores em BRL; pendentes contam como a receber / previsto, não como recebido / pago.',
       };
     }
 
@@ -1166,15 +1205,19 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       const currency = typeof a.moeda === 'string' ? a.moeda : (fromMatches[0].currency ?? 'BRL');
       const rawVal = Number(a.valor);
       let amountBrl = rawVal;
+      let fxRate: number | null = null;
       if (currency !== 'BRL') {
-        const rate = typeof a.cotacao === 'number' ? a.cotacao : await fetchBrlRate(currency as 'EUR' | 'USD');
-        if (!rate) return { erro: `não consegui obter a cotação de ${currency} agora; informe cotacao` };
-        amountBrl = Math.round(rawVal * rate * 100) / 100;
+        fxRate = typeof a.cotacao === 'number' ? a.cotacao : await fetchBrlRate(currency as 'EUR' | 'USD');
+        if (!fxRate) return { erro: `não consegui obter a cotação de ${currency} agora; informe cotacao` };
+        amountBrl = Math.round(rawVal * fxRate * 100) / 100;
       }
       const { data, error } = await own.insert('transfers', {
         from_bank_id: fromMatches[0].id,
         to_bank_id: toMatches[0].id,
         amount: amountBrl,
+        currency,
+        original_amount: currency === 'BRL' ? null : rawVal,
+        fx_rate: fxRate,
         date: a.data ?? now.date,
         description: a.descricao ?? `Transferência ${fromMatches[0].name} → ${toMatches[0].name}`,
       }).select('id');

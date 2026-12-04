@@ -87,6 +87,13 @@ export const TOOLS = [
   fn('marcar_habito', 'Registra um hábito como feito hoje (ou com um valor, para quantidade e medição), pelo id ou pelo nome.', { id: str('id do hábito, se souber'), nome: str('nome do hábito'), valor: { type: 'number', description: 'opcional' } }),
   fn('listar_contas', 'Lista as contas bancárias cadastradas e a moeda de cada uma.'),
   fn('resumo_financeiro', 'Receitas, despesas e principais categorias de um mês.', { ano: { type: 'integer' }, mes: { type: 'integer', description: '1 a 12' } }, ['ano', 'mes']),
+  fn('listar_transacoes', 'Lista os lançamentos de um período, para auditar saldos e categorias.', {
+    inicio: str('Data inicial YYYY-MM-DD, opcional (primeiro dia do mês atual)'),
+    fim: str('Data final YYYY-MM-DD, opcional (hoje)'),
+    conta: str('Nome da conta bancária, opcional'),
+    categoria: str('Categoria, opcional'),
+    limite: { type: 'integer', description: 'Máximo de lançamentos, 1 a 200 (padrão 50)' },
+  }),
   fn('registrar_transacao', 'Registra um gasto ou receita em BRL, EUR ou USD, opcionalmente numa conta específica (ex.: Revolut, Wise).', {
     descricao: str('Descrição'),
     valor: { type: 'number', description: 'Valor positivo na moeda informada' },
@@ -418,6 +425,16 @@ export function checkArgs(name: string, raw: unknown): { ok: true; args: ToolArg
       const mes = Number(a.mes);
       if (!Number.isInteger(ano) || ano < 2000 || ano > 2100 || !Number.isInteger(mes) || mes < 1 || mes > 12) return fail('ano e mes inválidos');
       return { ok: true, args: { ano, mes } };
+    }
+    case 'listar_transacoes': {
+      const inicio = text('inicio');
+      const fim = text('fim');
+      const limite = a.limite === undefined || a.limite === null ? 50 : Number(a.limite);
+      if (inicio && !DATE.test(inicio)) return fail('inicio deve ser YYYY-MM-DD');
+      if (fim && !DATE.test(fim)) return fail('fim deve ser YYYY-MM-DD');
+      if (inicio && fim && fim < inicio) return fail('fim deve ser depois de inicio');
+      if (!Number.isInteger(limite) || limite < 1 || limite > 200) return fail('limite deve ser de 1 a 200');
+      return { ok: true, args: { inicio: inicio || null, fim: fim || null, conta: text('conta', 80) || null, categoria: text('categoria', 60) || null, limite } };
     }
     case 'registrar_transacao': {
       const descricao = text('descricao');

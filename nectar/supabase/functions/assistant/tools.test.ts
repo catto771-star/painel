@@ -60,6 +60,7 @@ const SAMPLE: Record<string, Record<string, unknown>> = {
   marcar_habito: { nome: 'ler' },
   listar_contas: {},
   resumo_financeiro: { ano: 2026, mes: 11 },
+  listar_transacoes: { inicio: '2026-11-01', fim: '2026-11-30', limite: 50 },
   registrar_transacao: { descricao: 'Tesco', valor: 18.5, tipo: 'despesa', moeda: 'EUR', conta: 'Revolut', cotacao: 6.45 },
   buscar_notas: { texto: 'creatina' },
   criar_nota: { titulo: 'Ideia', texto: 'linha' },
