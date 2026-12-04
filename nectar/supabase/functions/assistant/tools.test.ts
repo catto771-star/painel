@@ -235,5 +235,30 @@ describe('tools stay inside the user', () => {
       expect(dist.find((d) => d.musculo === 'triceps')?.series_ponderadas).toBe(0.5);
     }
   });
-});
 
+  it('counts a null is_pending as paid in resumo_financeiro and reports retornados in listar_transacoes', async () => {
+    const { db } = fakeDb({
+      transactions: [
+        { id: 'x1', date: '2026-11-05', description: 'Salário', type: 'income', amount: 200, category: 'Salário', is_pending: null },
+        { id: 'x2', date: '2026-11-06', description: 'Mercado', type: 'expense', amount: 100, category: 'Mercado', is_pending: null },
+        { id: 'x3', date: '2026-11-07', description: 'Aluguel', type: 'expense', amount: 50, category: 'Moradia', is_pending: true },
+      ],
+    });
+    const checked = checkArgs('resumo_financeiro', { ano: 2026, mes: 11 });
+    expect(checked.ok).toBe(true);
+    if (checked.ok) {
+      const r = await runTool(db, UID, 'resumo_financeiro', checked.args, NOW, 'America/Sao_Paulo');
+      expect(r.receitas_recebidas_brl).toBe(200);
+      expect(r.despesas_pagas_brl).toBe(100);
+      expect(r.despesas_previstas_brl).toBe(50);
+      expect(r.pendentes).toBe(1);
+    }
+    const listChecked = checkArgs('listar_transacoes', { inicio: '2026-11-01', fim: '2026-11-30', limite: 50 });
+    expect(listChecked.ok).toBe(true);
+    if (listChecked.ok) {
+      const l = await runTool(db, UID, 'listar_transacoes', listChecked.args, NOW, 'America/Sao_Paulo');
+      expect(l.retornados).toBe(3);
+      expect('total' in l).toBe(false);
+    }
+  });
+});

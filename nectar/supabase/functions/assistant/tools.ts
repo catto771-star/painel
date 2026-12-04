@@ -334,7 +334,9 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       if (error) return fail(error);
       return {
         periodo: `${from} a ${to}`,
-        total: (data ?? []).length,
+        // "retornados", not "total": this is how many rows came back
+        // (capped by `limite`, at most 200), not how many exist in the period.
+        retornados: (data ?? []).length,
         lancamentos: (data ?? []).map((r) => ({
           id: r.id, data: r.date, descricao: r.description, tipo: r.type,
           valor_brl: Number(r.amount), moeda: r.currency ?? 'BRL',
@@ -352,8 +354,10 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
       if (error) return fail(error);
       const rows = data ?? [];
       // Paid and expected stay apart, like the app's month summary: pending
-      // entries count as expected, not as spent.
-      const sum = (t: string, pending: boolean) => Math.round(rows.filter((r) => r.type === t && r.is_pending === pending).reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
+      // entries count as expected, not as spent. An is_pending of null is
+      // treated as paid (false), so the row never disappears from the totals.
+      const isPending = (r: { is_pending?: boolean | null }) => r.is_pending === true;
+      const sum = (t: string, pending: boolean) => Math.round(rows.filter((r) => r.type === t && isPending(r) === pending).reduce((s, r) => s + Number(r.amount), 0) * 100) / 100;
       const byCat = new Map<string, number>();
       for (const r of rows.filter((x) => x.type === 'expense')) byCat.set(r.category ?? 'Sem categoria', (byCat.get(r.category ?? 'Sem categoria') ?? 0) + Number(r.amount));
       const receitasRecebidas = sum('income', false);
@@ -367,7 +371,7 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
         receitas_brl: Math.round((receitasRecebidas + receitasAReceber) * 100) / 100,
         despesas_brl: Math.round((despesasPagas + despesasPrevistas) * 100) / 100,
         saldo_brl: Math.round((receitasRecebidas + receitasAReceber - despesasPagas - despesasPrevistas) * 100) / 100,
-        pendentes: rows.filter((r) => r.is_pending).length,
+        pendentes: rows.filter((r) => isPending(r)).length,
         maiores_categorias: [...byCat].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([categoria, valor]) => ({ categoria, valor_brl: Math.round(valor * 100) / 100 })),
         observacao: 'Valores em BRL; pendentes contam como a receber / previsto, não como recebido / pago.',
       };
