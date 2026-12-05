@@ -157,7 +157,9 @@ Alternativa em vigor: extratos, prints e e-mails lançados no Painel.
   (48h × €15 = €720 bruto; descontos €45,72), pago em 04/12/2026.
   Ainda NÃO lançado no Painel.
 - Movimentos de dezembro a partir de 04/12 que faltarem nos extratos.
-Status: NA FILA — 3º item da ordem atual.
+Status: ASSUMIDO PELO VINNY em 05/12/2026 ("Depois eu lanço os
+saldos"). A fila de 3 etapas está encerrada: 1º backup e 2º merge +
+deploy feitos pela IA; 3º lançamentos, com o Vinny.
 
 ### 2026-12-05 — Backup horário falhando
 Status: INVESTIGAÇÃO CONCLUÍDA em 05/12/2026. O workflow nunca teve uma
