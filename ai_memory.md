@@ -65,7 +65,15 @@ sem perda de dados.
   usuário como só `postgres`, sem a ref do projeto: no pooler o usuário
   tem que ser `postgres.uwmimcybutzjoaoqsooy`, e a senha é a senha do
   BANCO (não a da conta Supabase, não uma API key). Correção: ajustar
-  usuário e senha na string e rodar de novo.
+  usuário e senha na string e rodar de novo. Execução nº 20
+  (05/12 22:26): com a string do diálogo Connect (usuário com a ref),
+  o erro de autenticação persistiu — o pooler repassa o usuário ao
+  Postgres sem o sufixo da ref, então o log mostrar "postgres" é
+  normal; o que está provado é que **a senha foi rejeitada** (errada,
+  antiga ou com caracteres especiais sem percent-encoding).
+  Correção definitiva: redefinir a senha do banco usando só letras e
+  números, salvar a nova no gerenciador de senhas do Vinny, montar a
+  string com ela e atualizar o segredo.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
   1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
@@ -158,6 +166,12 @@ Na nº 19 (05/12 21:49), com o host do pooler confirmado, a conexão
 chegou ao banco mas a autenticação falhou
 (`password authentication failed for user "postgres"`): o usuário da
 string está sem a ref do projeto e/ou a senha não é a do banco.
+Na nº 20 (05/12 22:26), já com a string do diálogo Connect (usuário
+`postgres.uwmimcybutzjoaoqsooy`), a autenticação falhou de novo: o
+problema restante é a SENHA (o pooler tira o sufixo da ref ao repassar
+ao Postgres, por isso o erro mostra só "postgres"). Próximo passo:
+redefinir a senha do banco só com letras e números e reconstruir a
+string.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
