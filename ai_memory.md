@@ -37,7 +37,14 @@ sem perda de dados.
 
 ## Estado atual (2026-12-05)
 
-- `main` em `6d62e33`. PR #1 aberto, CI verde, aguardando merge.
+- `main` em `0310b32` (merge do PR #1). PR #1 MERGEADO em 05/12/2026.
+- Migration `20261204000024_transfer_currency.sql` APLICADA em
+  produção em 05/12/2026, antes do merge, e verificada (3 colunas +
+  constraint presentes).
+- MCP de produção continua com 58 ferramentas: a Edge Function
+  `assistant` NÃO é publicada pelo merge — falta o deploy da função
+  para o `listar_transacoes` e o `resumo_financeiro` pago x previsto
+  entrarem no ar. O app web (Vercel) publica a partir da `main`.
 - **Backup horário da base de dados: RESOLVIDO em 05/12/2026.**
   O workflow nunca tinha funcionado (falhas desde 28/11/2026). Foram
   três causas em sequência: 1) segredo `SUPABASE_DB_URL` ausente nos
@@ -51,8 +58,8 @@ sem perda de dados.
   298.729 bytes. Daqui em diante o backup roda sozinho, de hora em
   hora. A senha nova do banco está no gerenciador de senhas do Vinny.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
-  1º backup (RESOLVIDO em 05/12) → 2º merge do PR #1 → 3º lançamentos
-  pendentes.
+  1º backup (RESOLVIDO em 05/12) → 2º merge do PR #1 (FEITO em 05/12;
+  falta só o deploy da Edge Function) → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
   de dezembro a partir de 04/12 (ver pendências).
 - Pendências conhecidas fora desta fila:
@@ -93,7 +100,9 @@ Pedido: "Corrija tudo."
 Status: PR #1 aberto — branch `fix/finance-balances`, 17 arquivos,
 head `971895e`, com as 6 correções da revisão. CI VERDE em 04/12/2026.
 Testes NÃO rodados localmente (ambiente bloqueado); a verificação é o CI.
-AGUARDANDO MERGE — é o 2º item da fila atual.
+MERGEADO em 05/12/2026 (merge commit `0310b32`), depois de a migration
+ser aplicada em produção. Pendente: deploy da Edge Function `assistant`
+para as novidades do MCP entrarem no ar.
 
 ### 2026-12-04 — Corrigir os dados de produção
 Pedido: corrigir a base real.
