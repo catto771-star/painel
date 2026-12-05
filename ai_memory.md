@@ -38,9 +38,14 @@ sem perda de dados.
 ## Estado atual (2026-12-05)
 
 - `main` em `6d62e33`. PR #1 aberto, CI verde, aguardando merge.
-- **Backup horário da base de dados FALHANDO:** 2x em 04/12 (08:38 e
-  17:58) e 2x em 05/12 (00:59 e 09:05). Causa ainda desconhecida —
-  aparece só nas anotações da execução no GitHub Actions.
+- **Backup horário da base de dados NUNCA FUNCIONOU:** nas 16 execuções
+  visíveis no GitHub Actions, 16 falhas e 0 sucessos — a primeira em
+  28/11/2026. Causa identificada em 05/12/2026: o segredo
+  `SUPABASE_DB_URL` está ausente/vazio nos Secrets do repositório; o
+  script aborta na linha 6 antes de o `pg_dump` rodar. Correção: o Vinny
+  cadastra o segredo no GitHub (Settings → Secrets → Actions) e confere
+  se `BACKUP_PASSPHRASE` existe; depois disparar o workflow manualmente
+  e confirmar execução verde com artefato.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
   1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
@@ -115,7 +120,14 @@ Alternativa em vigor: extratos, prints e e-mails lançados no Painel.
 Status: NA FILA — 3º item da ordem atual.
 
 ### 2026-12-05 — Backup horário falhando
-Status: INVESTIGAÇÃO ABERTA — 1º item da ordem atual.
+Status: INVESTIGAÇÃO CONCLUÍDA em 05/12/2026. O workflow nunca teve uma
+execução bem-sucedida (16 falhas, 0 sucessos, desde 28/11/2026). O passo
+"Dump and encrypt" morre em 0s: `SUPABASE_DB_URL` vazio no ambiente —
+o segredo não está cadastrado nos Actions Secrets do repositório.
+Não é erro de rede, de credencial do banco nem do cliente PostgreSQL.
+CORREÇÃO PENDENTE (ação do Vinny): cadastrar `SUPABASE_DB_URL` e
+conferir `BACKUP_PASSPHRASE` nos segredos do repositório, disparar o
+workflow manualmente e confirmar o sucesso.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
