@@ -58,7 +58,14 @@ sem perda de dados.
   (a troca pelo pooler não chegou a valer). Como reconhecer a string
   certa antes de salvar: ela contém `pooler.supabase.com` e o usuário é
   `postgres.uwmimcybutzjoaoqsooy`; a errada contém
-  `db.uwmimcybutzjoaoqsooy.supabase.co`.
+  `db.uwmimcybutzjoaoqsooy.supabase.co`. Execução nº 19 (05/12 21:49):
+  a rede resolveu — conectou em `aws-0-sa-east-1.pooler.supabase.com`
+  (IPv4, porta 5432) — mas falhou na autenticação:
+  `password authentication failed for user "postgres"`. O log mostra o
+  usuário como só `postgres`, sem a ref do projeto: no pooler o usuário
+  tem que ser `postgres.uwmimcybutzjoaoqsooy`, e a senha é a senha do
+  BANCO (não a da conta Supabase, não uma API key). Correção: ajustar
+  usuário e senha na string e rodar de novo.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
   1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
@@ -147,6 +154,10 @@ pela connection string do session pooler (porta 5432) e rodar de novo.
 A execução nº 18 (05/12 21:43), depois do "Pronto!" do Vinny, falhou
 com o erro idêntico e o mesmo host direto — o valor em vigor continua
 sendo a string de conexão direta; a troca ainda não valeu.
+Na nº 19 (05/12 21:49), com o host do pooler confirmado, a conexão
+chegou ao banco mas a autenticação falhou
+(`password authentication failed for user "postgres"`): o usuário da
+string está sem a ref do projeto e/ou a senha não é a do banco.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
