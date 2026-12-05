@@ -51,7 +51,14 @@ sem perda de dados.
   (`db.uwmimcybutzjoaoqsooy.supabase.co`), que resolve só para IPv6, e
   os runners do GitHub não têm rota IPv6 ("Network is unreachable").
   Correção: trocar o valor do segredo pela connection string do
-  **session pooler** (porta 5432).
+  **session pooler** (host `*.pooler.supabase.com`, porta 5432).
+  Execução nº 18 (05/12 21:43): FALHOU com o erro idêntico — o
+  `pg_dump` continuou mirando `db.uwmimcybutzjoaoqsooy.supabase.co`,
+  prova de que o valor em vigor ainda é a string de conexão direta
+  (a troca pelo pooler não chegou a valer). Como reconhecer a string
+  certa antes de salvar: ela contém `pooler.supabase.com` e o usuário é
+  `postgres.uwmimcybutzjoaoqsooy`; a errada contém
+  `db.uwmimcybutzjoaoqsooy.supabase.co`.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
   1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
@@ -137,6 +144,9 @@ mas o `pg_dump` falhou: a URL é a de conexão direta, que resolve só
 para IPv6, e o runner do GitHub não tem rota IPv6
 ("Network is unreachable"). Falta trocar o valor de `SUPABASE_DB_URL`
 pela connection string do session pooler (porta 5432) e rodar de novo.
+A execução nº 18 (05/12 21:43), depois do "Pronto!" do Vinny, falhou
+com o erro idêntico e o mesmo host direto — o valor em vigor continua
+sendo a string de conexão direta; a troca ainda não valeu.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
