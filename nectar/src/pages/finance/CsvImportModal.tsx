@@ -6,7 +6,7 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '../../lib/finance';
 import { formatIn, toBRL, type Currency } from '../../lib/money';
 import { parseBankStatement, type BankCsvFormat, type ParsedCsvRow } from '../../lib/csvImport';
 import { Field, Modal } from '../../components/ui';
-import { useRates } from './useRates';
+import { fetchRatesForDate } from './useRates';
 import type { Finance } from './useFinance';
 
 const FORMAT_LABEL: Record<BankCsvFormat, string> = {
@@ -19,7 +19,6 @@ const FORMAT_LABEL: Record<BankCsvFormat, string> = {
 const shortDay = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(2, 4)}`;
 
 export default function CsvImportModal({ f, onClose }: { f: Finance; onClose: () => void }) {
-  const fx = useRates(null);
   const [bankId, setBankId] = useState(f.banks.rows[0]?.id ?? '');
   const [rawCsv, setRawCsv] = useState('');
   const [fileName, setFileName] = useState('');
@@ -84,14 +83,17 @@ export default function CsvImportModal({ f, onClose }: { f: Finance; onClose: ()
       let originalAmount: number | null = null;
       let fxRate: number | null = null;
       if (r.currency !== 'BRL') {
-        const q = fx.rates?.[r.currency];
-        if (!q || q <= 0) {
-          setErrorMsg(`Cotação para ${r.currency} indisponível no momento. Tente novamente em instantes.`);
+        // The rate of the statement's own date, not today's: a December
+        // import must not be converted at January's rate.
+        const answer = await fetchRatesForDate(r.date);
+        const rate = answer.rates?.[r.currency];
+        if (!rate || rate <= 0) {
+          setErrorMsg(`Cotação de ${r.currency} para ${r.date} indisponível no momento (${answer.error ?? 'tente novamente em instantes'}).`);
           return;
         }
-        fxRate = q;
+        fxRate = rate;
         originalAmount = r.amount;
-        amountBrl = toBRL(r.amount, q);
+        amountBrl = toBRL(r.amount, rate);
       }
       payload.push({
         type: r.type,

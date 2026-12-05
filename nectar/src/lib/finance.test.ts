@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  averageLeftoverRate, bankBalance, byCategory, cardUsed, dailyExpenses, installmentSchedule, invoiceFor, invoices,
-  monthlyFlow, monthSummary, netWorth, netWorthHistory, recurringInMonth, variableProjection, monthlyEquivalent, setBankRates,
+  MissingRateError, averageLeftoverRate, bankBalance, byCategory, cardUsed, dailyExpenses, installmentSchedule, invoiceFor, invoices,
+  monthlyFlow, monthSummary, netWorth, netWorthHistory, recurringInMonth, safeBankBalance, safeNetWorth, safeNetWorthHistory, variableProjection, monthlyEquivalent,
   type Bank, type Card, type RecurringTemplate, type Tx,
 } from './finance';
 
@@ -65,27 +65,47 @@ describe('accounts in another currency', () => {
   const revolut: Bank = { id: 'rev', name: 'Revolut', initial_balance: 1194, color: null, currency: 'EUR' };
   const nubank: Bank = { id: 'nubank', name: 'Nubank', initial_balance: 1000, color: null };
   const RATE = 6.4672;
-  beforeEach(() => setBankRates({ EUR: RATE }));
-  afterEach(() => setBankRates({}));
+  // Rates are passed in now, not kept in a shared global.
+  const RATES = { EUR: RATE };
 
   it('keeps its balance in euros, shown in reais at the day\'s rate', () => {
-    expect(bankBalance(revolut, [], [], [])).toBeCloseTo(1194 * RATE, 2);
-    expect(bankBalance(revolut, [], [], []) / RATE).toBeCloseTo(1194, 2);
+    expect(bankBalance(revolut, [], [], [], undefined, RATES)).toBeCloseTo(1194 * RATE, 2);
+    expect(bankBalance(revolut, [], [], [], undefined, RATES) / RATE).toBeCloseTo(1194, 2);
   });
   it('moves by the euro amount of an entry in euros, not by its reais value', () => {
     const salary = tx({ bank_id: 'rev', type: 'income', amount: 680 * RATE, currency: 'EUR', original_amount: 680, fx_rate: RATE, payment_method: 'pix' });
-    expect(bankBalance(revolut, [salary], [], []) / RATE).toBeCloseTo(1194 + 680, 2);
+    expect(bankBalance(revolut, [salary], [], [], undefined, RATES) / RATE).toBeCloseTo(1194 + 680, 2);
   });
   it('converts a transfer in reais at the day\'s rate', () => {
     const topUp = { id: 'tr', from_bank_id: 'nubank', to_bank_id: 'rev', amount: 1000 * RATE, date: '2026-11-10', description: null };
-    expect(bankBalance(revolut, [], [topUp], []) / RATE).toBeCloseTo(1194 + 1000, 2);
+    expect(bankBalance(revolut, [], [topUp], [], undefined, RATES) / RATE).toBeCloseTo(1194 + 1000, 2);
+  });
+  it('moves by the euro amount of a transfer in euros, not by its reais value', () => {
+    const topUp = { id: 'tr', from_bank_id: 'nubank', to_bank_id: 'rev', amount: 100 * RATE, currency: 'EUR', original_amount: 100, fx_rate: RATE, date: '2026-11-10', description: null };
+    expect(bankBalance(revolut, [], [topUp], [], undefined, RATES) / RATE).toBeCloseTo(1194 + 100, 2);
+    expect(bankBalance(nubank, [], [topUp], [], undefined, RATES)).toBe(1000 - 100 * RATE);
   });
   it('leaves reais accounts exactly as they were', () => {
     const coffee = tx({ bank_id: 'nubank', amount: 12 });
     expect(bankBalance(nubank, [coffee], [], [])).toBe(988);
   });
   it('counts toward net worth in reais', () => {
-    expect(netWorth([revolut, nubank], [], [], [])).toBeCloseTo(1194 * RATE + 1000, 2);
+    expect(netWorth([revolut, nubank], [], [], [], undefined, RATES)).toBeCloseTo(1194 * RATE + 1000, 2);
+  });
+  it('fails loudly instead of returning 0 when the euro rate is missing', () => {
+    expect(() => bankBalance(revolut, [], [], [])).toThrow(MissingRateError);
+    expect(() => netWorth([revolut], [], [], [])).toThrow(MissingRateError);
+  });
+  it("uses the entry's own rate for a reais entry in a euro account", () => {
+    const lunch = tx({ bank_id: 'rev', amount: 60, fx_rate: 6.0 });
+    // €10 at the entry's rate, not at today's 6.4672.
+    expect(bankBalance(revolut, [lunch], [], [], undefined, RATES) / RATE).toBeCloseTo(1194 - 10, 2);
+  });
+  it('returns null instead of throwing when a specific rate is missing', () => {
+    expect(safeBankBalance(revolut, [], [], [])).toBeNull();
+    expect(safeNetWorth([revolut], [], [], [])).toBeNull();
+    expect(safeNetWorthHistory([revolut], [], [], [], 2026, 11, 3)).toEqual([]);
+    expect(safeBankBalance(revolut, [], [], [], undefined, RATES)).toBeCloseTo(1194 * RATE, 2);
   });
 });
 
@@ -153,6 +173,20 @@ describe('the month', () => {
   it('sums received, expected, spent and the leftover', () => {
     expect(monthSummary(txs, occ, 2026, 11)).toEqual({
       received: 6000, toReceive: 0, spent: 600, toSpend: 1900, income: 6000, expense: 2500, leftover: 3500, variable: 400,
+    });
+  });
+  it('does not match a different purchase of the same amount in another category', () => {
+    const other = tx({ amount: 1800, date: '2026-11-11', category: 'Lazer', description: 'Bilhetes' });
+    const occOther = recurringInMonth([rent, salary], [...txs, other], [], 2026, 11);
+    expect(occOther.find((o) => o.template.id === 'rent')?.paid).toBeNull();
+  });
+  it('does not count a recurring bill twice when it was paid by hand, without the link', () => {
+    const manualRent = tx({ amount: 1800, date: '2026-11-11', category: 'Moradia', description: 'Aluguel' });
+    const occManual = recurringInMonth([rent, salary], [...txs, manualRent], [], 2026, 11);
+    expect(occManual.find((o) => o.template.id === 'rent')?.paid?.id).toBe(manualRent.id);
+    // The €1800 moves from expected to spent; the month total stays 2500.
+    expect(monthSummary([...txs, manualRent], occManual, 2026, 11)).toEqual({
+      received: 6000, toReceive: 0, spent: 2400, toSpend: 100, income: 6000, expense: 2500, leftover: 3500, variable: 2200,
     });
   });
   it('builds the day-by-day series and the category ranking', () => {

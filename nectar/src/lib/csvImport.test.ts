@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessCategory, parseBankStatement, parseCsvRows, parseStatementAmount, parseStatementDate } from './csvImport';
+import { guessCategory, isDuplicateTx, parseBankStatement, parseCsvRows, parseStatementAmount, parseStatementDate } from './csvImport';
 import type { Tx } from './finance';
 
 const existing = (over: Partial<Tx>): Tx => ({
@@ -31,6 +31,15 @@ describe('CSV primitives', () => {
     expect(guessCategory('Uber Trip', 'expense')).toBe('Transporte');
     expect(guessCategory('Spotify Premium', 'expense')).toBe('Assinaturas');
     expect(guessCategory('Salário Mensal', 'income')).toBe('Salário');
+  });
+});
+
+describe('isDuplicateTx', () => {
+  it('flags the same launch a day or two later as a duplicate, not only on the exact date', () => {
+    const row = { date: '2026-11-13', type: 'expense' as const, amount: 45, currency: 'EUR' as const, description: 'Lidl Supermercado' };
+    expect(isDuplicateTx(row, [existing({})])).toBe(true);
+    expect(isDuplicateTx({ ...row, date: '2026-11-16' }, [existing({})])).toBe(false);
+    expect(isDuplicateTx({ ...row, amount: 46 }, [existing({})])).toBe(false);
   });
 });
 

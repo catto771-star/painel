@@ -252,20 +252,65 @@ export function TransferForm({ f, onClose }: { f: Finance; onClose: () => void }
   const [to, setTo] = useState(f.banks.rows[1]?.id ?? '');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(toDay(new Date()));
+  // The amount typed is in this currency; the rate (reais per unit) comes
+  // from the transfer's date, unless edited by hand (then it stays as typed).
+  // A EUR transfer between euro accounts used to be stored as R$100 and read
+  // back as €16,47; it now keeps its original amount and rate.
+  const [currency, setCurrency] = useState<Currency>('BRL');
+  const [rateText, setRateText] = useState('');
+  const [rateEdited, setRateEdited] = useState(false);
+  const quote = useRates(currency === 'BRL' ? null : date < toDay(new Date()) ? date : null);
+  const quoted = currency === 'BRL' ? null : quote.rates?.[currency] ?? null;
+  useEffect(() => { if (!rateEdited && quoted) setRateText(String(quoted)); }, [quoted, rateEdited]);
+  const rate = Number(rateText.replace(',', '.'));
+  const foreign = Number(amount.replace(',', '.'));
+  const inReais = currency !== 'BRL' && foreign > 0 && rate > 0 ? toBRL(foreign, rate) : null;
   async function save(e: FormEvent) {
     e.preventDefault();
     if (from === to) return alert('Escolha contas diferentes');
-    if (await write(supabase.from('transfers').insert({ from_bank_id: from, to_bank_id: to, amount: Number(amount), date }))) { await f.transfers.reload(); onClose(); }
+    if (currency !== 'BRL' && inReais === null) { alert('Informe o valor e a cotação.'); return; }
+    const row = currency === 'BRL'
+      ? { from_bank_id: from, to_bank_id: to, amount: foreign, currency, original_amount: null, fx_rate: null, date }
+      : { from_bank_id: from, to_bank_id: to, amount: inReais!, currency, original_amount: foreign, fx_rate: rate, date };
+    if (await write(supabase.from('transfers').insert(row))) { await f.transfers.reload(); onClose(); }
   }
   return (
     <Modal title="Transferir entre contas" onClose={onClose}>
       <form onSubmit={save}>
+        <div className="mb-4 flex items-center gap-2" role="group" aria-label="Moeda">
+          <span className="text-[13px] text-fg2">Moeda</span>
+          <div className="segmented">
+            {CURRENCIES.map((c) => (
+              <button key={c.code} type="button" className={currency === c.code ? 'tab-active' : 'tab'} aria-pressed={currency === c.code} title={c.name}
+                onClick={() => { setCurrency(c.code); setRateEdited(false); }}>{c.symbol}</button>
+            ))}
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="De"><select className="input" value={from} onChange={(e) => setFrom(e.target.value)}>{f.banks.rows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
           <Field label="Para"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}>{f.banks.rows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
-          <Field label="Valor (R$)"><input className="input figure" type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-          <Field label="Data"><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+          <Field label={currency === 'BRL' ? 'Valor (R$)' : `Valor (${symbolOf(currency)})`}><input className="input figure" type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
+          <Field label="Data"><input className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); if (currency !== 'BRL') setRateEdited(false); }} required /></Field>
         </div>
+        {currency !== 'BRL' && (
+          <div className="mb-4 rounded-xl border border-line p-3">
+            <div className="grid grid-cols-2 items-end gap-3">
+              <Field label={`Cotação (R$ por 1 ${symbolOf(currency)})`}>
+                <input className="input figure" inputMode="decimal" value={rateText} onChange={(e) => { setRateText(e.target.value); setRateEdited(true); }} required />
+              </Field>
+              <div className="mb-4">
+                <div className="text-[13px] text-fg2">Em reais</div>
+                <div className="figure text-lg">{inReais === null ? '—' : formatIn(inReais, 'BRL')}</div>
+              </div>
+            </div>
+            <p className="text-xs text-fg3">
+              {quote.error ? `Sem cotação automática (${quote.error}); digite a cotação.`
+                : quoted ? `${rateEdited && Number(rateText) !== quoted ? `Cotação editada. A de ${quote.date?.split('-').reverse().join('/')} é ${quoted}. ` : `Cotação de ${quote.date?.split('-').reverse().join('/')}${quote.at ? `, ${quote.at.slice(11)}` : ''} (${quote.source}). `}`
+                  : 'Buscando a cotação…'}
+              {rateEdited && quoted && Number(rateText) !== quoted && <button type="button" className="underline" onClick={() => { setRateEdited(false); setRateText(String(quoted)); }}>Usar a do dia</button>}
+            </p>
+          </div>
+        )}
         <button className="btn-primary w-full">Transferir</button>
       </form>
     </Modal>
