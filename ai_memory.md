@@ -28,8 +28,16 @@ sem perda de dados.
 6. **Clone local `~/workspace/painel-repo`:** somente leitura de texto.
    Não rodar git, build, testes ou instalações dentro dele sem
    autorização expressa do Vinny.
-7. **MCP de produção tem 58 ferramentas.** A ferramenta
-   `listar_transacoes` só passa a existir depois do merge do PR #1.
+7. **MCP de produção tem 41 ferramentas** (desde o deploy de
+   05/12/2026). `listar_transacoes` está no ar. ATENÇÃO — armadilha:
+   o `index.ts` da função `mcp` importa `normalizePersona` de
+   `../assistant/lib.ts`, mas o `lib.ts` do repositório NÃO tem essa
+   função (foi removida do código). No deploy de 05/12/2026 ela foi
+   recolocada À MÃO no fim do `lib.ts` publicado da função `mcp`
+   (linhas 973–1015 do bundle). Se alguém republicar a função `mcp`
+   a partir do repositório (CLI) sem esse acréscimo, a função quebra
+   no boot (HTTP 503). Antes de qualquer deploy de função, conferir
+   os imports cruzados entre funções.
 8. **Tom e método (pedido do Vinny, 05/12/2026):** decisões em conjunto,
    a IA planeja, o Vinny executa, a IA cobra o resultado. Direto e firme.
 
@@ -41,10 +49,27 @@ sem perda de dados.
 - Migration `20261204000024_transfer_currency.sql` APLICADA em
   produção em 05/12/2026, antes do merge, e verificada (3 colunas +
   constraint presentes).
-- MCP de produção continua com 58 ferramentas: a Edge Function
-  `assistant` NÃO é publicada pelo merge — falta o deploy da função
-  para o `listar_transacoes` e o `resumo_financeiro` pago x previsto
-  entrarem no ar. O app web (Vercel) publica a partir da `main`.
+- **Deploy da função `mcp`: FEITO em 05/12/2026** (editor do painel
+  do Supabase, arquivos `../assistant/tools.ts` e `../assistant/lib.ts`
+  substituídos pelo código da `main` + reparo do `normalizePersona` —
+  ver log). Verificado pelo MCP: `listar_transacoes` responde e o
+  `resumo_financeiro` traz a divisão pago x previsto. O MCP passou de
+  58 para **41 ferramentas**: 18 ferramentas que só existiam na
+  implantação antiga (divergente do repositório) saíram do ar —
+  `listar_emails`, `ler_email`, `listar_automacoes`, `criar_automacao`,
+  `alternar_automacao`, `excluir_compromisso`, `excluir_tarefa`,
+  `excluir_lembrete`, `atualizar_nota`, `mesclar_notas`, `editar_tarefa`,
+  `quitar_conta_pendente`, `registrar_diario_dia`, `pular_rotina_hoje`,
+  `atualizar_personalidade`, `salvar_conhecimento_cientifico`,
+  `consultar_base_cientifica`, `aprovar_conhecimento_cientifico`.
+  O código antigo dessas ferramentas continua publicado na função
+  `assistant` (bundle antigo), de onde pode ser portado ao repositório
+  se o Vinny quiser alguma de volta.
+- **Função `assistant` NÃO atualizada:** o código publicado dela
+  divergiu do repositório (o `lib.ts` dela tem 1330 linhas contra 972
+  no repo; tem `engine.ts` e imports de `../whatsapp/` que o repo não
+  tem). Atualizá-la NÃO é troca simples de arquivos — é trabalho
+  separado, a planejar. O app web (Vercel) publica a partir da `main`.
 - **Backup horário da base de dados: RESOLVIDO em 05/12/2026.**
   O workflow nunca tinha funcionado (falhas desde 28/11/2026). Foram
   três causas em sequência: 1) segredo `SUPABASE_DB_URL` ausente nos
@@ -58,8 +83,9 @@ sem perda de dados.
   298.729 bytes. Daqui em diante o backup roda sozinho, de hora em
   hora. A senha nova do banco está no gerenciador de senhas do Vinny.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
-  1º backup (RESOLVIDO em 05/12) → 2º merge do PR #1 (FEITO em 05/12;
-  falta só o deploy da Edge Function) → 3º lançamentos pendentes.
+  1º backup (RESOLVIDO em 05/12) → 2º merge do PR #1 (FEITO em 05/12,
+  com migration aplicada e deploy da função `mcp` no mesmo dia) →
+  3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
   de dezembro a partir de 04/12 (ver pendências).
 - Pendências conhecidas fora desta fila:
@@ -169,3 +195,33 @@ Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
 tornar a leitura deste arquivo obrigatória antes de qualquer ação.
 Status: FEITO em 05/12/2026. Todo pedido novo do Vinny neste projeto
 deve ser acrescentado ao log acima, com data e status.
+
+### 2026-12-05 — Deploy da função `mcp` (etapa 2, parte final)
+Pedido: "Fazer o deploy da função agora" (após o merge do PR #1).
+Status: FEITO em 05/12/2026, com incidente corrigido no caminho:
+- A função que serve o MCP é a `mcp` (não a `assistant`); ela importa
+  `../assistant/tools.ts` e `../assistant/lib.ts`. Os dois arquivos
+  foram substituídos no editor do painel do Supabase pelo código da
+  `main` pós-merge (tools.ts 1330 linhas, lib.ts 972 linhas,
+  conferidos linha a linha) e o deploy retornou sucesso.
+- **Incidente:** o primeiro teste retornou HTTP 503. Os logs da
+  função mostraram BootFailure: o `index.ts` da `mcp` importa
+  `normalizePersona` do `lib.ts`, função que o código novo removeu.
+  Reparo: a implementação antiga (extraída do `lib.ts` ainda
+  publicado da função `assistant`, com os tipos `AssistantPersona`,
+  `PersonaFirmness`, `PersonaEmojis`, as constantes `FIRMNESS_SET`/
+  `EMOJI_SET` e o helper `cleanPersonaList`) foi acrescentada ao fim
+  do `lib.ts` publicado da `mcp` (ficou com 1015 linhas) e o deploy
+  foi refeito com sucesso. Arquivo temporário `persona-patch.txt`
+  usado na transferência foi apagado do repositório (commit
+  `3b85d91`).
+- Verificação externa pelo MCP: 41 ferramentas, `listar_transacoes`
+  respondendo (com `valor_original`, `cotacao`, `retornados`) e
+  `resumo_financeiro` dez/2026 com `despesas_pagas_brl` 9.499,86 +
+  `despesas_previstas_brl` 271,09 = 9.770,95.
+- Efeito colateral registrado no Estado atual: o MCP perdeu as 18
+  ferramentas que só existiam na implantação antiga. Decisão sobre
+  portá-las ao repositório: do Vinny, sem pressa.
+- A função `assistant` segue com o código antigo (divergente do
+  repositório); atualizá-la é trabalho separado, ainda não pedido
+  em definitivo.
