@@ -45,7 +45,13 @@ sem perda de dados.
   script aborta na linha 6 antes de o `pg_dump` rodar. Correção: o Vinny
   cadastra o segredo no GitHub (Settings → Secrets → Actions) e confere
   se `BACKUP_PASSPHRASE` existe; depois disparar o workflow manualmente
-  e confirmar execução verde com artefato.
+  e confirmar execução verde com artefato. Atualização 05/12/2026: os
+  dois segredos foram cadastrados e a execução nº 17 avançou, mas falhou
+  na conexão — a URL usada é a de conexão direta
+  (`db.uwmimcybutzjoaoqsooy.supabase.co`), que resolve só para IPv6, e
+  os runners do GitHub não têm rota IPv6 ("Network is unreachable").
+  Correção: trocar o valor do segredo pela connection string do
+  **session pooler** (porta 5432).
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
   1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
@@ -125,9 +131,12 @@ execução bem-sucedida (16 falhas, 0 sucessos, desde 28/11/2026). O passo
 "Dump and encrypt" morre em 0s: `SUPABASE_DB_URL` vazio no ambiente —
 o segredo não está cadastrado nos Actions Secrets do repositório.
 Não é erro de rede, de credencial do banco nem do cliente PostgreSQL.
-CORREÇÃO PENDENTE (ação do Vinny): cadastrar `SUPABASE_DB_URL` e
-conferir `BACKUP_PASSPHRASE` nos segredos do repositório, disparar o
-workflow manualmente e confirmar o sucesso.
+CORREÇÃO EM ANDAMENTO: os segredos foram cadastrados pelo Vinny em
+05/12/2026. A execução nº 17 (manual, 05/12 20:58) passou da linha 6,
+mas o `pg_dump` falhou: a URL é a de conexão direta, que resolve só
+para IPv6, e o runner do GitHub não tem rota IPv6
+("Network is unreachable"). Falta trocar o valor de `SUPABASE_DB_URL`
+pela connection string do session pooler (porta 5432) e rodar de novo.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
