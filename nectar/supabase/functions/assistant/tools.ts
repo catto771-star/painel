@@ -448,7 +448,7 @@ export async function runTool(db: Db, uid: string, name: string, a: ToolArgs, no
           const mine = (entries ?? []).filter((e) => e.goal_id === g.id);
           const manual = g.goal_type === 'custom' || (g.goal_type === 'financial' && !g.linked_bank_id);
           const atual = !manual ? null : g.measure === 'last' ? Number(mine.at(-1)?.value ?? g.start_value) : Number(g.start_value) + mine.reduce((s, e) => s + Number(e.value), 0);
-          return { id: g.id, titulo: g.title, tipo: g.goal_type, atual, alvo: g.target_value, unidade: g.goal_type === 'financial' ? 'R$' : g.unit, prazo: g.target_date, observacao: manual ? undefined : 'valor calculado no app' };
+          return { id: g.id, titulo: g.title, tipo: g.goal_type, atual, alvo: g.target_value, unidade: g.goal_type === 'financial' ? (CURRENCY_SYM[g.unit] ?? g.unit) : g.unit, prazo: g.target_date, observacao: manual ? undefined : 'valor calculado no app' };
         }),
       };
     }
