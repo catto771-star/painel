@@ -38,44 +38,21 @@ sem perda de dados.
 ## Estado atual (2026-12-05)
 
 - `main` em `6d62e33`. PR #1 aberto, CI verde, aguardando merge.
-- **Backup horário da base de dados NUNCA FUNCIONOU:** nas 16 execuções
-  visíveis no GitHub Actions, 16 falhas e 0 sucessos — a primeira em
-  28/11/2026. Causa identificada em 05/12/2026: o segredo
-  `SUPABASE_DB_URL` está ausente/vazio nos Secrets do repositório; o
-  script aborta na linha 6 antes de o `pg_dump` rodar. Correção: o Vinny
-  cadastra o segredo no GitHub (Settings → Secrets → Actions) e confere
-  se `BACKUP_PASSPHRASE` existe; depois disparar o workflow manualmente
-  e confirmar execução verde com artefato. Atualização 05/12/2026: os
-  dois segredos foram cadastrados e a execução nº 17 avançou, mas falhou
-  na conexão — a URL usada é a de conexão direta
-  (`db.uwmimcybutzjoaoqsooy.supabase.co`), que resolve só para IPv6, e
-  os runners do GitHub não têm rota IPv6 ("Network is unreachable").
-  Correção: trocar o valor do segredo pela connection string do
-  **session pooler** (host `*.pooler.supabase.com`, porta 5432).
-  Execução nº 18 (05/12 21:43): FALHOU com o erro idêntico — o
-  `pg_dump` continuou mirando `db.uwmimcybutzjoaoqsooy.supabase.co`,
-  prova de que o valor em vigor ainda é a string de conexão direta
-  (a troca pelo pooler não chegou a valer). Como reconhecer a string
-  certa antes de salvar: ela contém `pooler.supabase.com` e o usuário é
-  `postgres.uwmimcybutzjoaoqsooy`; a errada contém
-  `db.uwmimcybutzjoaoqsooy.supabase.co`. Execução nº 19 (05/12 21:49):
-  a rede resolveu — conectou em `aws-0-sa-east-1.pooler.supabase.com`
-  (IPv4, porta 5432) — mas falhou na autenticação:
-  `password authentication failed for user "postgres"`. O log mostra o
-  usuário como só `postgres`, sem a ref do projeto: no pooler o usuário
-  tem que ser `postgres.uwmimcybutzjoaoqsooy`, e a senha é a senha do
-  BANCO (não a da conta Supabase, não uma API key). Correção: ajustar
-  usuário e senha na string e rodar de novo. Execução nº 20
-  (05/12 22:26): com a string do diálogo Connect (usuário com a ref),
-  o erro de autenticação persistiu — o pooler repassa o usuário ao
-  Postgres sem o sufixo da ref, então o log mostrar "postgres" é
-  normal; o que está provado é que **a senha foi rejeitada** (errada,
-  antiga ou com caracteres especiais sem percent-encoding).
-  Correção definitiva: redefinir a senha do banco usando só letras e
-  números, salvar a nova no gerenciador de senhas do Vinny, montar a
-  string com ela e atualizar o segredo.
+- **Backup horário da base de dados: RESOLVIDO em 05/12/2026.**
+  O workflow nunca tinha funcionado (falhas desde 28/11/2026). Foram
+  três causas em sequência: 1) segredo `SUPABASE_DB_URL` ausente nos
+  Actions Secrets; 2) string de conexão direta, que só resolve para
+  IPv6 e os runners do GitHub não têm rota IPv6; 3) senha do banco
+  rejeitada. Correção aplicada: segredos cadastrados, string do
+  **session pooler** (`aws-0-sa-east-1.pooler.supabase.com`, porta
+  5432, usuário `postgres.uwmimcybutzjoaoqsooy`) e senha do banco
+  redefinida só com letras e números. Execução nº 21 (05/12 22:29):
+  SUCESSO — primeiro backup da história do projeto, artefato de
+  298.729 bytes. Daqui em diante o backup roda sozinho, de hora em
+  hora. A senha nova do banco está no gerenciador de senhas do Vinny.
 - **Ordem de trabalho definida pelo Vinny em 05/12/2026:**
-  1º backup → 2º merge do PR #1 → 3º lançamentos pendentes.
+  1º backup (RESOLVIDO em 05/12) → 2º merge do PR #1 → 3º lançamentos
+  pendentes.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
   de dezembro a partir de 04/12 (ver pendências).
 - Pendências conhecidas fora desta fila:
@@ -172,6 +149,11 @@ problema restante é a SENHA (o pooler tira o sufixo da ref ao repassar
 ao Postgres, por isso o erro mostra só "postgres"). Próximo passo:
 redefinir a senha do banco só com letras e números e reconstruir a
 string.
+RESOLVIDO em 05/12/2026: senha do banco redefinida (só letras e
+números), segredo atualizado com a string do session pooler e a
+execução nº 21 (22:29) foi o PRIMEIRO SUCESSO do workflow —
+"backup ok: 298729 bytes", artefato `db-backup-47577211864` (292 KB)
+enviado. Etapa 1 da fila encerrada.
 
 ### 2026-12-05 — Criar este arquivo (ai_memory.md)
 Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
