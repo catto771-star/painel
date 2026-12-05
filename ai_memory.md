@@ -89,10 +89,17 @@ sem perda de dados.
 - Dados de produção já corrigidos em 04/12 (ver log). Faltam lançamentos
   de dezembro a partir de 04/12 (ver pendências).
 - Pendências conhecidas fora desta fila:
-  - Meta de peso no Painel desatualizada: mostra 96 kg; o correto é
-    100 kg com menos de 10% de gordura corporal.
-  - Meta Reserva Financeira com unidade errada: está R$; o correto é €
-    (meta €5.000 até dez/2027).
+  - ~~Meta de peso no Painel desatualizada: mostra 96 kg~~ CORRIGIDA
+    em 05/12/2026 via SQL Editor: `target_value` 96 → 100 e título
+    para "Recomposição Corporal (100 kg · < 10% BF)", verificado por
+    SELECT e pelo MCP.
+  - **Bug de exibição (código, não dado):** a Reserva Financeira está
+    gravada corretamente com `unit = 'EUR'` no banco. O "R$" que
+    aparece é do código: `listar_metas` em
+    `nectar/supabase/functions/assistant/tools.ts` (linha ~451) fixa
+    `'R$'` para toda meta `financial`, ignorando o `unit` gravado.
+    Correção é no código (mapear o código ISO para o símbolo), a
+    fazer junto de um próximo deploy da função `mcp`.
 
 ---
 
@@ -197,6 +204,20 @@ Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
 tornar a leitura deste arquivo obrigatória antes de qualquer ação.
 Status: FEITO em 05/12/2026. Todo pedido novo do Vinny neste projeto
 deve ser acrescentado ao log acima, com data e status.
+
+### 2026-12-05 — Corrigir meta de peso e unidade da reserva
+Pedido: "Corrigir os dois dados agora."
+Status: FEITO em 05/12/2026, com uma retificação de diagnóstico:
+- Meta Recomposição Corporal: corrigida via SQL Editor —
+  `target_value` 96 → 100 e título atualizado para
+  "Recomposição Corporal (100 kg · < 10% BF)". Verificado por
+  SELECT pós-update e pelo MCP (`listar_metas`: alvo 100).
+- Meta Reserva Financeira: NÃO era erro de dado. O banco guarda
+  `unit = 'EUR'` (correto); o "R$" vinha do código do
+  `listar_metas`, que fixa 'R$' para metas financeiras. O UPDATE
+  de unidade foi cancelado de propósito (mudar para '€' quebraria
+  o formato ISO sem corrigir a exibição). Pendência virou bug de
+  código, registrado no Estado atual.
 
 ### 2026-12-05 — Deploy da função `mcp` (etapa 2, parte final)
 Pedido: "Fazer o deploy da função agora" (após o merge do PR #1).
