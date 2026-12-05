@@ -100,6 +100,10 @@ sem perda de dados.
     `'R$'` para toda meta `financial`, ignorando o `unit` gravado.
     Correção é no código (mapear o código ISO para o símbolo), a
     fazer junto de um próximo deploy da função `mcp`.
+    **PR #2 ABERTO em 05/12/2026** (branch `fix/listar-metas-unidade`,
+    1 linha: usa o mapa `CURRENCY_SYM` já existente no arquivo).
+    Aguardando CI verde e aprovação do Vinny para mergear; depois,
+    republicar só o `tools.ts` na função `mcp`.
 
 ---
 
@@ -204,6 +208,19 @@ Pedido: registrar tudo o que foi e vier a ser pedido no projeto, e
 tornar a leitura deste arquivo obrigatória antes de qualquer ação.
 Status: FEITO em 05/12/2026. Todo pedido novo do Vinny neste projeto
 deve ser acrescentado ao log acima, com data e status.
+
+### 2026-12-05 — Corrigir os bugs (só os bugs)
+Pedido: "Corrija os bugs, apenas. A função de Assistant eu te
+explico depois."
+Status: EM ANDAMENTO em 05/12/2026. Escopo: somente o bug de
+exibição do `listar_metas` (único defeito de código conhecido e
+localizado; varredura confirmou que é a única ocorrência — a outra
+menção a 'R$' no arquivo é o padrão intencional para transação sem
+moeda). A função `assistant` fica INTOCADA por ordem do Vinny, até
+ele explicar o contexto dela. PR #2 aberto (branch
+`fix/listar-metas-unidade`, diff de 1 linha usando `CURRENCY_SYM`).
+Falta: CI verde → aprovação do Vinny → merge → republicar o
+`tools.ts` na função `mcp` → conferir a Reserva com €.
 
 ### 2026-12-05 — Corrigir meta de peso e unidade da reserva
 Pedido: "Corrigir os dois dados agora."
