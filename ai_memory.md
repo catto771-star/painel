@@ -260,10 +260,24 @@ no lib.ts publicado da `assistant`, PAID_MODELS virou
 virou ['baidu/ernie-5.5-flash-preview:free'] — removidos Sonnet
 5.5, Gemini 4 Neon, Haiku 5.5, DeepSeek V4.1 Flash e os DeepSeek
 free antigos; deploy confirmado ("Successfully updated edge
-function"). Pendente apenas um comentário cosmético acima de
-PAID_MODELS que ainda cita o Sonnet 5.5. A parte da camada neural
-(contagens do `fitness_brain`, ferramenta nova, backfill, teste)
-continua pendente.
+function"). A parte da camada neural foi CONSTRUÍDA e PUBLICADA
+em 06/12/2026: a base tinha 1.462 regras e 3.118 trechos, TODOS
+sem embedding (o backfill nunca tinha rodado; nada no app chamava
+a camada). A função `assistant` ganhou duas ferramentas novas
+(código só no painel, como o resto dela): `consultar_cerebro_fitness`
+(chama a RPC neural_activate via cliente com a sessão do usuário,
+com embedding da pergunta gerado na hora; registrada em TOOLS e
+checkArgs, com orientação no systemPrompt) e
+`atualizar_embeddings_cerebro` (backfill em lotes de até 600 por
+tabela via embeddings em lote do OpenRouter; registrada também no
+WRITES). Comentário cosmético acima de PAID_MODELS corrigido no
+mesmo deploy. Teste via SQL da RPC neural_activate (só FTS, sem
+embeddings): 12 regras ativadas, 5 trechos, 18 propagações para
+"proteina por kg recomposicao corporal" — primeira regra
+CORE-CUT-001 (confiança 0,96). PENDENTE (ação do Vinny no app):
+rodar o backfill pedindo ao Assistente (a ferramenta persiste o
+progresso linha a linha; pode levar 1–3 mensagens) e o teste de
+ponta a ponta no chat do Assistente.
 
 ### 2026-12-05 — Corrigir os bugs (só os bugs)
 Pedido: "Corrija os bugs, apenas. A função de Assistant eu te
