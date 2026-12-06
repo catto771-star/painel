@@ -249,6 +249,21 @@ Status: MAPEADO. Plano pendente de aprovação: (1) ler o
 ferramenta do Assistente para a camada neural; (4) garantir o
 backfill de embeddings; (5) testar com uma pergunta que só as
 notas respondem.
+EXECUTADO em 06/12/2026 (parte do modelo): Vinny tinha US$ 14 de
+crédito no OpenRouter para gastar até 31/12/2026 e aprovou a
+configuração "Sol + reservas enxutos". Feito e verificado:
+`user_settings.assistant_model` = 'openai/gpt-6.2-sol' nas 2 linhas
+existentes (a outra estava em 'anthropic/claude-sonnet-4'); NÃO
+existe segredo OPENROUTER_MODEL (nada sobrepõe a configuração);
+no lib.ts publicado da `assistant`, PAID_MODELS virou
+['openai/gpt-6.2-sol', 'google/gemini-4-hydrogen'] e FREE_MODELS
+virou ['baidu/ernie-5.5-flash-preview:free'] — removidos Sonnet
+5.5, Gemini 4 Neon, Haiku 5.5, DeepSeek V4.1 Flash e os DeepSeek
+free antigos; deploy confirmado ("Successfully updated edge
+function"). Pendente apenas um comentário cosmético acima de
+PAID_MODELS que ainda cita o Sonnet 5.5. A parte da camada neural
+(contagens do `fitness_brain`, ferramenta nova, backfill, teste)
+continua pendente.
 
 ### 2026-12-05 — Corrigir os bugs (só os bugs)
 Pedido: "Corrija os bugs, apenas. A função de Assistant eu te
