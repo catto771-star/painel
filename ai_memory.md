@@ -207,6 +207,49 @@ tornar a leitura deste arquivo obrigatória antes de qualquer ação.
 Status: FEITO em 05/12/2026. Todo pedido novo do Vinny neste projeto
 deve ser acrescentado ao log acima, com data e status.
 
+### 2026-12-06 — Contexto da função `assistant` e a base de conhecimento
+Explicação do Vinny: ele transformou as anotações transcritas pela
+IA (as 216 notas do CÉREBRO FITNESS) num banco de dados dentro do
+Supabase do Painel, e a ideia é plugar o Assistente da plataforma
+nesse banco e configurar o modelo de linguagem dele no OpenRouter.
+A função `assistant` segue INTOCADA até o plano ser executado com
+aprovação dele. Mapeamento somente-leitura feito em 06/12/2026:
+- Schema `public`: `knowledge_areas` (4), `knowledge_blocks` (10),
+  `knowledge_connections` (0), `scientific_knowledge` (22),
+  `brain_entries` (0).
+- Schema separado `fitness_brain`: tabelas `atomic_rules` e
+  `knowledge_chunks` (com embeddings OpenRouter
+  text-embedding-3-small, 1536 dims) e RPCs `neural_activate`,
+  `find_blueprints`, `compute_food_equivalence`, acessadas pela
+  função `fitness-brain-ingest` (que também faz backfill de
+  embeddings que faltam). Contagem de linhas dessas tabelas: ainda
+  não medida.
+- O `tools.ts` PUBLICADO da `assistant` (1686 linhas, só existe no
+  painel — o do repositório tem 1330 e NÃO tem isso) já traz as
+  ferramentas de conhecimento do schema public:
+  `consultar_base_cientifica`/`salvar`/`aprovar` sobre
+  `scientific_knowledge` e `atualizar_nota`/`mesclar_notas` sobre
+  `knowledge_blocks`. O que NÃO existe: ferramenta do Assistente
+  chamando a camada neural (`fitness_brain`/`neural_activate`) —
+  esse é o "plugar" que falta.
+- Modelo do Assistente: `engine.ts` lê `user_settings.assistant_model`
+  (padrão no chat: `openai/gpt-6.2-sol`); a variável de ambiente
+  `OPENROUTER_MODEL`, se existir, sobrepõe tudo. `PAID_MODELS` no
+  lib.ts publicado: gpt-6.2-sol, claude-sonnet-5.5, gemini-4-neon,
+  gemini-4-hydrogen, claude-haiku-5.5, deepseek-v4.1-flash.
+- Análise de modelos feita a pedido do Vinny em 06/12/2026:
+  recomendação da IA para o Assistente = GPT-6.2 Sol principal
+  (índice AA 57, US$ 2/10 por 1M, ~US$ 1,01/tarefa) com Gemini 4
+  Carbon de reserva pesada (índice 60, US$ 4/20). Mythos 5.2 é
+  inviável (BYOK restrito a organizações verificadas). Decisão do
+  modelo: pendente do Vinny.
+Status: MAPEADO. Plano pendente de aprovação: (1) ler o
+`assistant_model` atual e contar as tabelas do `fitness_brain`;
+(2) gravar o modelo escolhido em `user_settings`; (3) criar a
+ferramenta do Assistente para a camada neural; (4) garantir o
+backfill de embeddings; (5) testar com uma pergunta que só as
+notas respondem.
+
 ### 2026-12-05 — Corrigir os bugs (só os bugs)
 Pedido: "Corrija os bugs, apenas. A função de Assistant eu te
 explico depois."
